@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Awaaz.Core/Awaaz.Core.csproj" />
+    <Project Path="src/Awaaz.Desktop/Awaaz.Desktop.csproj" />
+    <Project Path="src/Awaaz.Speech/Awaaz.Speech.csproj" />
+    <Project Path="src/Awaaz.UI/Awaaz.UI.csproj" />
+  </Folder>
+</Solution>

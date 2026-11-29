@@ -1,0 +1,176 @@
+@inject SpeechService Speech
+
+<div class="card">
+    <h2>Speech model</h2>
+    <p class="muted">Bigger models make fewer mistakes but take longer to write.</p>
+
+    <div class="model-list" role="radiogroup">
+        <label class="model-option @(Speech.IsAutomatic ? "selected" : null)">
+            <input type="radio" name="settings-model" checked="@Speech.IsAutomatic"
+                   @onchange="SelectAutomatic" />
+            <span class="model-text">
+                <strong>Automatic (recommended)</strong>
+                <span class="muted">Picks the model that runs well on this computer. Here: @Speech.RecommendedModel.DisplayName.</span>
+            </span>
+            <span class="model-size">@(Speech.Device.IsStrong ? "Strong computer" : "Light mode")</span>
+        </label>
+        @foreach (var model in SpeechModel.All)
+        {
+            bool downloaded = Speech.Models.IsDownloaded(model);
+            <label class="model-option @(IsChosen(model) ? "selected" : null)">
+                <input type="radio" name="settings-model" checked="@IsChosen(model)"
+                       @onchange="() => SelectModel(model)" />
+                <span class="model-text">
+                    <strong>@model.DisplayName</strong>
+                    <span class="muted">@model.Description</span>
+                </span>
+                <span class="model-size">@(downloaded ? "Downloaded" : model.CanDownload ? $"{model.SizeMb} MB, not downloaded" : "Not downloadable yet")</span>
+            </label>
+        }
+    </div>
+    @if (!Speech.Models.IsDownloaded(Speech.SelectedModel))
+    {
+        <p class="muted">Open the Dictation tab to download this model.</p>
+    }
+</div>
+
+<div class="card">
+    <h2>Performance</h2>
+    <label class="switch-row">
+        <input type="checkbox" checked="@Speech.Settings.UseGpu" @onchange="e => Speech.SetGpu(e.Value is true)" />
+        <span>
+            <strong>Use the graphics card (GPU)</strong>
+            <span class="muted">Usually much faster. Turn off if the app crashes or writes nothing.</span>
+        </span>
+    </label>
+    <label class="switch-row">
+        <input type="checkbox" checked="@Speech.Settings.LiveDraft" @onchange="e => SetLiveDraft(e.Value is true)" />
+        <span>
+            <strong>Live preview while speaking</strong>
+            <span class="muted">A small, fast model shows a rough draft as you talk; the accurate model then corrects it.
+                Uses @Speech.DraftModel.DisplayName.</span>
+        </span>
+    </label>
+    <label class="switch-row">
+        <input type="checkbox" checked="@Speech.Settings.KeepMicrophoneReady" @onchange="e => Speech.SetKeepMicrophoneReady(e.Value is true)" />
+        <span>
+            <strong>Keep the microphone ready</strong>
+            <span class="muted">Many microphones make noise for about a second when they switch on, which hides your first words.
+                With this on, the microphone stays open while Awaaz runs (Windows shows the microphone icon), but nothing is
+                written or kept until you press the microphone button.</span>
+        </span>
+    </label>
+    @if (Speech.DraftProblem is not null)
+    {
+        <p class="error">@Speech.DraftProblem</p>
+    }
+    @if (Speech.RestartRequired)
+    {
+        <p class="notice">Restart Awaaz for this change to take effect.</p>
+    }
+    <p class="muted">Running on: @(Speech.Backend ?? "not loaded yet")</p>
+</div>
+
+<div class="card">
+    <h2>My words <span class="urdu-inline">میرے الفاظ</span></h2>
+    <p class="muted">Words Awaaz keeps getting wrong, such as names. Whenever it writes the left one, it writes the right one
+        instead. You can also teach a word from the Dictation tab: select it and press "Fix a word".</p>
+
+    <div class="word-fix-form">
+        <label class="field">
+            <span class="field-label">Awaaz writes</span>
+            <input class="word-input" dir="auto" @bind="_heard" @bind:event="oninput" @onkeydown="OnKeyDown" />
+        </label>
+        <span class="word-arrow" aria-hidden="true">→</span>
+        <label class="field">
+            <span class="field-label">It should be</span>
+            <input class="word-input" dir="auto" @bind="_correct" @bind:event="oninput" @onkeydown="OnKeyDown" />
+        </label>
+        <button class="btn primary" @onclick="AddFix">Add</button>
+    </div>
+    @if (_fixError is not null)
+    {
+        <p class="error">@_fixError</p>
+    }
+
+    @if (Speech.Settings.WordFixes.Count == 0)
+    {
+        <p class="muted">No words taught yet.</p>
+    }
+    else
+    {
+        <ul class="word-list">
+            @foreach (var fix in Speech.Settings.WordFixes.OrderBy(f => f.Heard, StringComparer.CurrentCultureIgnoreCase))
+            {
+                <li>
+                    <span class="word-heard" dir="auto">@fix.Heard</span>
+                    <span class="word-arrow" aria-hidden="true">→</span>
+                    <span class="word-correct" dir="auto">@fix.Correct</span>
+                    <button class="btn small" aria-label="Remove @fix.Heard" @onclick="() => Speech.RemoveWordFix(fix)">Remove</button>
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+<div class="card about">
+    <h2>About</h2>
+    <p><strong>Awaaz</strong> <span class="urdu-inline">آواز</span>, made by <strong>Sohail</strong>.</p>
+    <p class="muted">Speak in Urdu or another language and Awaaz writes it down, fully offline.</p>
+</div>
+
+<div class="card">
+    <h2>Privacy</h2>
+    <p class="muted">
+        Your voice never leaves this computer. Speech is turned into text locally; the internet is only used
+        to download a model.
+    </p>
+</div>
+
+@code {
+    [Parameter] public bool IsActive { get; set; }
+
+    private string _heard = string.Empty, _correct = string.Empty;
+    private string? _fixError;
+
+    private void AddFix()
+    {
+        if (_heard.Trim().Length == 0 || _correct.Trim().Length == 0)
+        {
+            _fixError = "Fill in both the wrong word and the right one.";
+            return;
+        }
+        if (!Speech.AddWordFix(_heard, _correct))
+        {
+            _fixError = "The two words are the same.";
+            return;
+        }
+        _heard = _correct = string.Empty;
+        _fixError = null;
+    }
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") AddFix();
+    }
+
+    private void SetLiveDraft(bool enabled)
+    {
+        Speech.Settings.LiveDraft = enabled;
+        Speech.SaveSettings();
+    }
+
+    private bool IsChosen(SpeechModel model) => !Speech.IsAutomatic && model == Speech.SelectedModel;
+
+    private void SelectAutomatic()
+    {
+        Speech.Settings.ModelKey = SpeechService.AutoModelKey;
+        Speech.SaveSettings();
+    }
+
+    private void SelectModel(SpeechModel model)
+    {
+        Speech.Settings.ModelKey = model.Key;
+        Speech.SaveSettings();
+    }
+}

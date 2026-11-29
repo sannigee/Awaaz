@@ -1,0 +1,108 @@
+@* First-run screen: choose and download a speech model. Only this step needs the internet. *@
+@inject SpeechService Speech
+
+<div class="card setup">
+    <h2>Download a speech model</h2>
+    <p class="muted">
+        Awaaz recognizes speech on this computer, without the internet. It needs a speech model first;
+        this is a one-time download.
+    </p>
+
+    <div class="model-list" role="radiogroup">
+        @foreach (var model in SpeechModel.All)
+        {
+            bool downloaded = Speech.Models.IsDownloaded(model);
+            bool available = downloaded || model.CanDownload;
+            <label class="model-option @(model == _choice ? "selected" : null)">
+                <input type="radio" name="model" checked="@(model == _choice)" disabled="@(_downloading || !available)"
+                       @onchange="() => _choice = model" />
+                <span class="model-text">
+                    <strong>@model.DisplayName</strong>
+                    <span class="muted">@model.Description</span>
+                </span>
+                <span class="model-size">@(downloaded ? "Downloaded" : available ? $"{model.SizeMb} MB" : "Not downloadable yet")</span>
+            </label>
+        }
+    </div>
+
+    @if (_downloading)
+    {
+        <div class="progress" role="progressbar" aria-valuenow="@((int)(_progress * 100))" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-fill" style="width:@((_progress * 100).ToString("F1", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+        </div>
+        <div class="row">
+            <span class="muted">@((int)(_progress * 100))% of @_choice.SizeMb MB</span>
+            <button class="btn" @onclick="() => _cancel?.Cancel()">Cancel</button>
+        </div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <p class="error">@_error</p>
+        }
+        <button class="btn primary" @onclick="DownloadAsync">
+            @(Speech.Models.IsDownloaded(_choice) ? "Use this model" : $"Download {_choice.SizeMb} MB")
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter] public EventCallback OnReady { get; set; }
+
+    private SpeechModel _choice = SpeechModel.Turbo;
+    private bool _downloading;
+    private double _progress;
+    private string? _error;
+    private CancellationTokenSource? _cancel;
+
+    protected override void OnInitialized()
+    {
+        var selected = Speech.SelectedModel;
+        _choice = Speech.Models.IsDownloaded(selected) || selected.CanDownload ? selected : SpeechModel.Turbo;
+    }
+
+    private async Task DownloadAsync()
+    {
+        _error = null;
+        if (!Speech.Models.IsDownloaded(_choice))
+        {
+            _downloading = true;
+            _progress = 0;
+            _cancel = new CancellationTokenSource();
+            var lastShown = 0.0;
+            var progress = new Progress<double>(p =>
+            {
+                _progress = p;
+                if (p - lastShown >= 0.005 || p >= 1)
+                {
+                    lastShown = p;
+                    StateHasChanged();
+                }
+            });
+
+            try
+            {
+                await Speech.Models.DownloadAsync(_choice, progress, _cancel.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                _error = "Download cancelled.";
+                return;
+            }
+            catch (Exception ex)
+            {
+                _error = $"Download failed: {ex.Message}. Check the internet connection and try again.";
+                return;
+            }
+            finally
+            {
+                _downloading = false;
+            }
+        }
+
+        Speech.Settings.ModelKey = _choice.Key;
+        Speech.SaveSettings();
+        await OnReady.InvokeAsync();
+    }
+}

@@ -1,0 +1,568 @@
+@* Main screen: pick a language, press the mic, and the spoken words are written below. *@
+@implements IAsyncDisposable
+@inject SpeechService Speech
+@inject IPlatformActions Platform
+@inject IJSRuntime JS
+
+@if (!Speech.Models.IsDownloaded(Speech.SelectedModel))
+{
+    <ModelSetup OnReady="LoadModelAsync" />
+}
+else if (_loadError is not null)
+{
+    <div class="card">
+        <h2>The speech model could not be loaded</h2>
+        <p class="error">@_loadError</p>
+        <button class="btn primary" @onclick="LoadModelAsync">Try again</button>
+    </div>
+}
+else if (!Speech.IsReady)
+{
+    <div class="card loading">
+        <div class="spinner" aria-hidden="true"></div>
+        <div>
+            <strong>Loading the speech model…</strong>
+            <div class="muted">@Speech.SelectedModel.DisplayName. This takes a few seconds.</div>
+        </div>
+    </div>
+}
+else
+{
+    var language = Speech.SelectedLanguage;
+    var session = Speech.Session!;
+    bool idle = session.State == DictationState.Idle;
+
+    <div class="dictation">
+        <div class="controls">
+            <label class="field">
+                <span class="field-label">I am speaking</span>
+                <select value="@language.Code" disabled="@(!idle)" @onchange="OnLanguageChanged">
+                    @foreach (var l in SpeechLanguage.All)
+                    {
+                        <option value="@l.Code">@l.EnglishName@(l.NativeName != l.EnglishName ? $" · {l.NativeName}" : "")</option>
+                    }
+                </select>
+            </label>
+
+            <button class="mic @(session.State == DictationState.Listening ? "on" : null)"
+                    disabled="@(session.State == DictationState.Finishing || _improving is not null)"
+                    aria-label="@(idle ? "Start speaking" : "Stop")" @onclick="ToggleAsync">
+                @if (idle)
+                {
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+                }
+                else
+                {
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+                }
+            </button>
+
+            <div class="status">
+                <div class="level" aria-hidden="true">
+                    <div class="level-fill" style="width:@(session.State == DictationState.Listening ? Percent(session.Level) : "0")%"></div>
+                </div>
+                <div class="status-text" role="status">@StatusText(session)</div>
+            </div>
+        </div>
+
+        @if (_error is not null)
+        {
+            <p class="error">@_error</p>
+        }
+        @if (Speech.SelectedModel.UrduOnly && language.Code != SpeechLanguage.Urdu.Code)
+        {
+            <p class="notice">@Speech.SelectedModel.DisplayName only understands Urdu. For @language.EnglishName, choose
+                "Accurate (large-v3-turbo)" in Settings.</p>
+        }
+
+        <textarea @ref="_editor" class="transcript @(language.Code == "ur" ? "nastaliq" : null)"
+                  dir="@(language.IsRightToLeft ? "rtl" : "ltr")" lang="@language.Code"
+                  style="font-size:@(FontSize)px"
+                  placeholder="@Placeholder(language)"
+                  @bind="_text" @bind:event="oninput"></textarea>
+
+        @if (_drafts.Count > 0 || (session.HasDraftModel && session.State == DictationState.Listening))
+        {
+            <div class="live" aria-live="polite">
+                <span class="live-label">Live preview: correcting…</span>
+                <div class="live-text @(language.Code == "ur" ? "nastaliq" : null)" dir="@(language.IsRightToLeft ? "rtl" : "ltr")"
+                     style="font-size:@(FontSize)px">
+                    @if (_drafts.Count == 0)
+                    {
+                        <span class="muted">…</span>
+                    }
+                    else
+                    {
+                        @string.Join(" ", _drafts.Values)
+                    }
+                </div>
+            </div>
+        }
+
+        <div class="toolbar">
+            <button class="btn" disabled="@string.IsNullOrWhiteSpace(_text)" @onclick="CopyAsync">@(_copied ? "Copied" : "Copy")</button>
+            <button class="btn" disabled="@string.IsNullOrWhiteSpace(_text)" @onclick="SaveAsync">Save…</button>
+            <button class="btn" disabled="@(string.IsNullOrWhiteSpace(_text) || _improving is not null)" @onclick="ClearText">Clear</button>
+            <button class="btn" disabled="@(string.IsNullOrWhiteSpace(_text) || _improving is not null || _fixing)"
+                    title="Select a wrongly written word, then press this to teach Awaaz the right one"
+                    @onclick="StartWordFixAsync">Fix a word · لفظ درست کریں</button>
+            @if (_improving is not null)
+            {
+                <button class="btn primary" @onclick="() => _improving.Cancel()">
+                    Correcting… @ImproveProgress · Stop
+                </button>
+            }
+            else if (Speech.CanImprove(language.Code))
+            {
+                bool hasSpeech = _pieces.Any(p => !p.Improved && p.Language == language.Code);
+                <button class="btn primary" disabled="@(!idle || !hasSpeech)"
+                        title="@(hasSpeech ? $"Reads your speech again with {Speech.AccurateModelFor(language.Code).DisplayName} and corrects the text" : "Speak first; then press this to correct what was written")"
+                        @onclick="() => ImproveAsync(language.Code)">
+                    @(language.Code == SpeechLanguage.Urdu.Code ? "Further accurate Urdu · مزید درست اردو" : "Make more accurate")
+                </button>
+            }
+            @if (_improveNote is not null)
+            {
+                <span class="muted">@_improveNote</span>
+            }
+            <span class="spacer"></span>
+            <button class="btn icon" aria-label="Smaller text" @onclick="() => Zoom(-0.1)">A−</button>
+            <button class="btn icon" aria-label="Larger text" @onclick="() => Zoom(0.1)">A+</button>
+            <span class="muted engine">@Speech.SelectedModel.DisplayName · @(Speech.Backend == "Vulkan" ? "GPU" : "CPU")</span>
+        </div>
+
+        @if (_fixing)
+        {
+            <div class="word-fix-panel">
+                <div class="word-fix-form">
+                    <label class="field">
+                        <span class="field-label">Awaaz wrote</span>
+                        <input class="word-input" dir="auto" @bind="_fixHeard" @bind:event="oninput" />
+                    </label>
+                    <span class="word-arrow" aria-hidden="true">→</span>
+                    <label class="field">
+                        <span class="field-label">It should be</span>
+                        <input @ref="_fixInput" class="word-input" dir="auto" @bind="_fixCorrect" @bind:event="oninput"
+                               @onkeydown="OnFixKeyDown" />
+                    </label>
+                    <button class="btn primary" @onclick="SaveWordFix">Save</button>
+                    <button class="btn" @onclick="CancelWordFix">Cancel</button>
+                </div>
+                <p class="muted">From now on Awaaz writes the right word every time it hears this one. Your corrections are
+                    listed under Settings → My words.</p>
+                @if (_fixError is not null)
+                {
+                    <p class="error">@_fixError</p>
+                }
+            </div>
+        }
+        @if (_fixNote is not null)
+        {
+            <p class="notice">@_fixNote</p>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsActive { get; set; }
+
+    private string _text = string.Empty;
+    // Each final utterance with its audio, so "more accurate" can read it again and fix its text in place.
+    private readonly List<Piece> _pieces = [];
+    private CancellationTokenSource? _improving;
+    private int _improveDone, _improveTotal;
+    private System.Diagnostics.Stopwatch _improveClock = new();
+    private double? _improveEstimate;   // seconds, from the speed measured last time
+
+    private string ImproveProgress
+    {
+        get
+        {
+            int elapsed = (int)_improveClock.Elapsed.TotalSeconds;
+            string time = _improveEstimate is { } total ? $"{elapsed} s of about {Math.Max(elapsed, (int)total)} s" : $"{elapsed} s";
+            return _improveTotal > 1 ? $"{_improveDone}/{_improveTotal} · {time}" : time;
+        }
+    }
+    private string? _improveNote;
+    private int _take;   // counts microphone recordings; utterances of one recording are contiguous audio
+
+    // Whisper reads up to 30 s at once; utterances are re-read together up to this length so that words
+    // cut at an utterance boundary are heard whole and each sentence has its neighbours as context.
+    private const int MaxImproveSamples = IAudioRecorder.SampleRate * 28;
+
+    private sealed class Piece(int take, float[] samples, string language, string text)
+    {
+        public int Take { get; } = take;
+        public float[] Samples { get; } = samples;
+        public string Language { get; } = language;
+        public string Text { get; set; } = text;
+        public bool Improved { get; set; }
+    }
+    private readonly SortedDictionary<int, string> _drafts = [];
+    private string? _error;
+    private string? _loadError;
+    private bool _copied;
+    private bool _loading;
+    private ElementReference _editor;
+    private DictationSession? _attached;
+    private CancellationTokenSource? _meter;
+
+    private double FontSize => Math.Round(20 * Speech.Settings.FontScale);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Picks up a model chosen on the settings tab when the user comes back here.
+        if (IsActive && !Speech.IsReady && Speech.Models.IsDownloaded(Speech.SelectedModel))
+            await LoadModelAsync();
+    }
+
+    private async Task LoadModelAsync()
+    {
+        if (_loading) return;
+        _loading = true;
+        _loadError = null;
+        StateHasChanged();
+        try
+        {
+            await Task.Run(() => Speech.LoadSelectedModelAsync());
+            Attach(Speech.Session);
+            try
+            {
+                Speech.ApplyMicrophoneSetting();
+            }
+            catch (Exception ex)
+            {
+                _error = $"Could not open the microphone: {ex.Message}";
+            }
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void Attach(DictationSession? session)
+    {
+        if (_attached == session) return;
+        if (_attached is not null)
+        {
+            _attached.DraftUpdated -= OnDraft;
+            _attached.FinalRecognized -= OnFinal;
+            _attached.Changed -= OnSessionChanged;
+            _attached.Failed -= OnFailed;
+        }
+        _attached = session;
+        _drafts.Clear();
+        if (session is not null)
+        {
+            session.DraftUpdated += OnDraft;
+            session.FinalRecognized += OnFinal;
+            session.Changed += OnSessionChanged;
+            session.Failed += OnFailed;
+        }
+    }
+
+    private async Task ToggleAsync()
+    {
+        var session = Speech.Session!;
+        _error = null;
+        if (session.State == DictationState.Idle)
+        {
+            try
+            {
+                session.Start(Speech.SelectedLanguage.Code);
+                _take++;
+                _fixNote = null;
+            }
+            catch (Exception ex)
+            {
+                _error = $"Could not open the microphone: {ex.Message}";
+                return;
+            }
+            _ = RunLevelMeterAsync();
+        }
+        else
+        {
+            _meter?.Cancel();
+            await session.StopAsync();
+            _drafts.Clear();
+            // The user will likely want the accurate version next; have the model ready by then.
+            if (_pieces.Any(p => !p.Improved)) Speech.PrepareImprove(Speech.SelectedLanguage.Code);
+        }
+    }
+
+    private async Task RunLevelMeterAsync()
+    {
+        _meter = new CancellationTokenSource();
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_meter.Token))
+                StateHasChanged();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void OnDraft(object? sender, UtteranceText draft) => InvokeAsync(() =>
+    {
+        _drafts[draft.Id] = draft.Text;
+        StateHasChanged();
+    });
+
+    private void OnFinal(object? sender, UtteranceText final) => InvokeAsync(async () =>
+    {
+        _drafts.Remove(final.Id);
+        if (final.Text.Length > 0)
+        {
+            if (final.Samples is not null) _pieces.Add(new Piece(_take, final.Samples, final.Language, final.Text));
+            _improveNote = null;
+            if (_text.Length > 0 && !char.IsWhiteSpace(_text[^1])) _text += " ";
+            _text += final.Text;
+        }
+        StateHasChanged();
+        await JS.InvokeVoidAsync("awaaz.scrollToEnd", _editor);
+    });
+
+    private void OnSessionChanged(object? sender, EventArgs e) => InvokeAsync(StateHasChanged);
+
+    private void OnFailed(object? sender, Exception ex) => InvokeAsync(() =>
+    {
+        _error = $"Part of the speech could not be written: {ex.Message}";
+        StateHasChanged();
+    });
+
+    private async Task OnLanguageChanged(ChangeEventArgs e)
+    {
+        Speech.Settings.LanguageCode = e.Value?.ToString() ?? SpeechLanguage.Urdu.Code;
+        Speech.SaveSettings();
+        // In automatic mode the language decides the model (Urdu-trained or general).
+        if (!Speech.IsReady && Speech.Models.IsDownloaded(Speech.SelectedModel))
+            await LoadModelAsync();
+    }
+
+    private void ClearText()
+    {
+        _text = string.Empty;
+        _pieces.Clear();
+        _improveNote = null;
+    }
+
+    private async Task ImproveAsync(string languageCode)
+    {
+        var groups = GroupForImproving(_pieces.Where(p => !p.Improved && p.Language == languageCode).ToList());
+        if (groups.Count == 0) return;
+
+        _improving = new CancellationTokenSource();
+        _improveDone = 0;
+        _improveTotal = groups.Count;
+        double speechSeconds = groups.Sum(g => g.Sum(p => p.Samples.Length)) / (double)IAudioRecorder.SampleRate;
+        _improveEstimate = Speech.ImproveSecondsPerSecond * speechSeconds;
+        _improveClock.Restart();
+        _ = TickWhileImprovingAsync(_improving.Token);
+        _improveNote = null;
+        _error = null;
+        int changed = 0, skipped = 0, searchFrom = 0;
+        try
+        {
+            var audio = groups.Select(g => (Concat(g.Select(p => p.Samples)), languageCode)).ToList();
+            await Task.Run(() => Speech.ImproveAsync(audio, (i, better) => InvokeAsync(() =>
+            {
+                var group = groups[i];
+                foreach (var piece in group) piece.Improved = true;
+                _improveDone = i + 1;
+                // The group's sentences were appended one after another with single spaces.
+                string old = string.Join(" ", group.Select(p => p.Text).Where(s => s.Length > 0));
+                if (better.Length > 0 && better != old)
+                {
+                    // Replace the passage where it is. If the user has edited it, it is not found and their
+                    // version is kept.
+                    int at = old.Length == 0 ? -1 : _text.IndexOf(old, Math.Min(searchFrom, _text.Length), StringComparison.Ordinal);
+                    if (at >= 0)
+                    {
+                        _text = string.Concat(_text.AsSpan(0, at), better, _text.AsSpan(at + old.Length));
+                        group[0].Text = better;
+                        foreach (var piece in group.Skip(1)) piece.Text = string.Empty;
+                        searchFrom = at + better.Length;
+                        changed++;
+                    }
+                    else
+                    {
+                        skipped++;
+                    }
+                }
+                StateHasChanged();
+            }), _improving.Token));
+            _improveNote = changed == 0 ? "Checked: no corrections needed." : $"Corrected {changed} of {groups.Count} passages.";
+            if (skipped > 0) _improveNote += $" {skipped} you had edited were left as you wrote them.";
+        }
+        catch (OperationCanceledException)
+        {
+            _improveNote = $"Stopped after {_improveDone} of {_improveTotal} passages.";
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not correct the text: {ex.Message}";
+        }
+        finally
+        {
+            _improving.Cancel();   // also stops the progress timer
+            _improving.Dispose();
+            _improving = null;
+            _improveClock.Stop();
+        }
+    }
+
+    private async Task TickWhileImprovingAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (_improving is not null && await timer.WaitForNextTickAsync(token))
+                await InvokeAsync(StateHasChanged);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    /// <summary>Consecutive utterances of the same recording, up to about 28 s per group.</summary>
+    private static List<List<Piece>> GroupForImproving(List<Piece> pieces)
+    {
+        var groups = new List<List<Piece>>();
+        List<Piece>? current = null;
+        int length = 0;
+        foreach (var piece in pieces)
+        {
+            if (current is null || piece.Take != current[0].Take || length + piece.Samples.Length > MaxImproveSamples)
+            {
+                current = [];
+                groups.Add(current);
+                length = 0;
+            }
+            current.Add(piece);
+            length += piece.Samples.Length;
+        }
+        return groups;
+    }
+
+    private static float[] Concat(IEnumerable<float[]> parts)
+    {
+        var all = new List<float>();
+        foreach (var part in parts) all.AddRange(part);
+        return all.ToArray();
+    }
+    // "Fix a word": the user selects a wrongly written word and teaches the right one.
+    private bool _fixing;
+    private string _fixHeard = string.Empty, _fixCorrect = string.Empty;
+    private string? _fixError, _fixNote;
+    private ElementReference _fixInput;
+
+    private async Task StartWordFixAsync()
+    {
+        _fixHeard = (await JS.InvokeAsync<string>("awaaz.selectedText", _editor)).Trim();
+        _fixCorrect = string.Empty;
+        _fixError = _fixHeard.Length == 0 ? "Tip: select the wrong word in the text first, or type it below." : null;
+        _fixNote = null;
+        _fixing = true;
+        StateHasChanged();
+        await Task.Yield();
+        await JS.InvokeVoidAsync("awaaz.focus", _fixInput);
+    }
+
+    private void SaveWordFix()
+    {
+        string heard = _fixHeard.Trim(), correct = _fixCorrect.Trim();
+        if (heard.Length == 0 || correct.Length == 0)
+        {
+            _fixError = "Fill in both the wrong word and the right one.";
+            return;
+        }
+        if (heard == correct)
+        {
+            _fixError = "The two words are the same.";
+            return;
+        }
+        Speech.AddWordFix(heard, correct);
+
+        // Fix the text already written too. The saved utterances get the same change, so "Further accurate"
+        // still finds them in the text and does not mistake the fix for the user's own edit.
+        var fix = new List<WordFix> { new() { Heard = heard, Correct = correct } };
+        _text = WordFixes.Apply(_text, fix);
+        foreach (var piece in _pieces) piece.Text = WordFixes.Apply(piece.Text, fix);
+
+        _fixing = false;
+        _fixError = null;
+        _fixNote = $"Learned: “{heard}” → “{correct}”.";
+    }
+
+    private void CancelWordFix()
+    {
+        _fixing = false;
+        _fixError = null;
+    }
+
+    private void OnFixKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") SaveWordFix();
+        else if (e.Key == "Escape") CancelWordFix();
+    }
+
+    private async Task CopyAsync()
+    {
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", _text);
+        _copied = true;
+        StateHasChanged();
+        await Task.Delay(1500);
+        _copied = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await Platform.SaveTextFileAsync($"awaaz-{DateTime.Now:yyyy-MM-dd-HHmm}.txt", _text);
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not save: {ex.Message}";
+        }
+    }
+
+    private void Zoom(double delta)
+    {
+        Speech.Settings.FontScale = Math.Clamp(Speech.Settings.FontScale + delta, 0.7, 2.5);
+        Speech.SaveSettings();
+    }
+
+    private static string Percent(float level) =>
+        (level * 100).ToString("F0", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string StatusText(DictationSession session) => session.State switch
+    {
+        DictationState.Listening when session.PendingChunks > 0 =>
+            $"Listening… writing {session.PendingChunks} part{(session.PendingChunks == 1 ? "" : "s")}",
+        DictationState.Listening => "Listening… speak now. Pause briefly between sentences.",
+        DictationState.Finishing =>
+            $"Finishing… {Math.Max(1, session.PendingChunks)} part{(session.PendingChunks > 1 ? "s" : "")} left",
+        _ => "Press the microphone and start speaking.",
+    };
+
+    private static string Placeholder(SpeechLanguage language) => language.Code switch
+    {
+        "ur" => "مائیک کا بٹن دبائیں اور بولنا شروع کریں…",
+        _ => "Press the microphone and start speaking…",
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        _meter?.Cancel();
+        Attach(null);
+        if (Speech.Session is not null) await Speech.Session.CancelAsync();
+    }
+}

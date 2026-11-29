@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Awaaz.Core\Awaaz.Core.csproj" />
+    <ProjectReference Include="..\Awaaz.Speech\Awaaz.Speech.csproj" />
+    <ProjectReference Include="..\Awaaz.UI\Awaaz.UI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="10.0.120" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
+    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Awaaz.Desktop</RootNamespace>
+    <AssemblyName>Awaaz</AssemblyName>
+    <Product>Awaaz</Product>
+    <AssemblyTitle>Awaaz by Sohail</AssemblyTitle>
+    <Authors>Sohail</Authors>
+    <Company>Sohail</Company>
+    <Copyright>© 2026 Sohail</Copyright>
+  </PropertyGroup>
+
+</Project>
+
+

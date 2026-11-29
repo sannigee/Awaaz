@@ -1,0 +1,51 @@
+@* Root component shared by the desktop and (later) mobile hosts. Pages stay mounted so a
+   transcript survives switching tabs; inactive ones are only hidden. *@
+
+<div class="shell">
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true">آ</span>
+            <div>
+                <div class="brand-name">Awaaz <span class="urdu-inline">آواز</span></div>
+                <div class="brand-sub">by <strong>Sohail</strong> · Offline speech to text</div>
+            </div>
+        </div>
+        <nav class="tabs" role="tablist">
+            @foreach (var tab in Tabs)
+            {
+                <button role="tab" class="tab @(tab.Id == _active ? "active" : null)" aria-selected="@(tab.Id == _active)"
+                        disabled="@tab.ComingSoon" title="@(tab.ComingSoon ? "Coming soon" : null)"
+                        @onclick="() => _active = tab.Id">
+                    @tab.Title
+                    @if (tab.ComingSoon)
+                    {
+                        <span class="soon">soon</span>
+                    }
+                </button>
+            }
+        </nav>
+    </header>
+
+    <main class="content">
+        <section hidden="@(_active != "dictate")">
+            <DictationPage IsActive="@(_active == "dictate")" />
+        </section>
+        <section hidden="@(_active != "settings")">
+            <SettingsPage IsActive="@(_active == "settings")" />
+        </section>
+    </main>
+</div>
+
+@code {
+    private sealed record Tab(string Id, string Title, bool ComingSoon = false);
+
+    private static readonly Tab[] Tabs =
+    [
+        new("dictate", "Dictation"),
+        new("translate", "Translate", ComingSoon: true),
+        new("dictionary", "Dictionary", ComingSoon: true),
+        new("settings", "Settings"),
+    ];
+
+    private string _active = "dictate";
+}
