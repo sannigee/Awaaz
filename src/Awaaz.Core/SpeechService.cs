@@ -5,6 +5,24 @@ public interface IPlatformActions
 {
     /// <summary>Lets the user pick where to save; returns the saved path, or null if cancelled.</summary>
     Task<string?> SaveTextFileAsync(string suggestedName, string text);
+
+    /// <summary>Raised when the user presses the dictation shortcut anywhere in the system (any thread).</summary>
+    event EventHandler? TypingHotkeyPressed;
+
+    /// <summary>
+    /// Sets the system-wide dictation shortcut (one of <see cref="AppSettings.TypingHotkeys"/>; empty turns it off).
+    /// Returns false if the platform has no such feature or another app already uses the shortcut.
+    /// </summary>
+    bool SetTypingHotkey(string hotkey);
+
+    /// <summary>
+    /// Types text into the app that has the keyboard focus, as if typed on the keyboard. Returns false
+    /// when that is Awaaz itself (its own text box already gets the text) or typing is not possible.
+    /// </summary>
+    Task<bool> TypeIntoActiveAppAsync(string text);
+
+    /// <summary>Shows a small "listening" note on screen while dictating into another app; null hides it.</summary>
+    void ShowTypingStatus(string? status);
 }
 
 /// <summary>
@@ -138,11 +156,18 @@ public sealed class SpeechService(
         // When the final model is on the CPU too, the draft may only use time the final model leaves idle.
         _diagnostics.Description = $"model={SelectedModel.Key} backend={_final.Backend} draft={(_draft is null ? "off" : DraftModel.Key)}";
         Session = new DictationSession(recorder, _final, _draft, draftOnlyWhenIdle: _final.Backend != "Vulkan", _diagnostics,
-            draftLanguage: DraftModel.UrduOnly ? SpeechLanguage.Urdu.Code : null, fixText: ApplyWordFixes);
+            draftLanguage: DraftModel.UrduOnly ? SpeechLanguage.Urdu.Code : null, fixText: PolishText);
     }
 
     /// <summary>Applies the user's "My words" corrections to recognized text.</summary>
     public string ApplyWordFixes(string text) => WordFixes.Apply(text, Settings.WordFixes);
+
+    /// <summary>"My words" corrections, then spoken punctuation if it is on.</summary>
+    public string PolishText(string text, string languageCode)
+    {
+        text = ApplyWordFixes(text);
+        return Settings.VoicePunctuation ? VoiceCommands.Apply(text, languageCode) : text;
+    }
 
     /// <summary>Teaches a correction (replacing an earlier one for the same words). Returns false if either side is empty.</summary>
     public bool AddWordFix(string heard, string correct)
@@ -199,11 +224,11 @@ public sealed class SpeechService(
                 var text = new System.Text.StringBuilder();
                 await foreach (string segment in recognizer.TranscribeAsync(samples, language, cancellationToken))
                     text.Append(segment).Append(' ');
-                string better = TextCleanup.CollapseRepeats(text.ToString()).Trim();
+                string better = TextCleanup.Clean(text.ToString()).Trim();
                 var took = DiagnosticLog.Since(started);
                 _diagnostics.Improved(i, utterances.Count, seconds, took, better);
                 Settings.ImproveSecondsPerSecond = took.TotalSeconds / Math.Max(1, seconds);
-                await improved(i, ApplyWordFixes(better));
+                await improved(i, PolishText(better, language));
             }
             SaveSettings();
         }

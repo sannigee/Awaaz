@@ -121,7 +121,7 @@ public sealed class WhisperSpeechRecognizer(bool useGpu, int gpuDevice, int thre
         var processor = await GetProcessorAsync(languageCode, audioContext, noLatin);
         await foreach (var segment in processor.ProcessAsync(samples, cancellationToken))
         {
-            string text = TextCleanup.CollapseRepeats(segment.Text);
+            string text = TextCleanup.Clean(segment.Text);
             if (!IsHallucination(text))
                 yield return text;
         }

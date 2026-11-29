@@ -34,7 +34,7 @@ public sealed record UtteranceText(int Id, string Text)
 /// </param>
 public sealed class DictationSession(
     IAudioRecorder recorder, ISpeechRecognizer finalRecognizer, ISpeechRecognizer? draftRecognizer, bool draftOnlyWhenIdle = false,
-    DiagnosticLog? diagnostics = null, string? draftLanguage = null, Func<string, string>? fixText = null)
+    DiagnosticLog? diagnostics = null, string? draftLanguage = null, Func<string, string, string>? fixText = null)
 {
     private static readonly TimeSpan DraftPollInterval = TimeSpan.FromMilliseconds(250);
     private const int DraftMinNewSamples = IAudioRecorder.SampleRate * 3 / 4;   // re-draft after 0.75 s of new speech
@@ -251,11 +251,11 @@ public sealed class DictationSession(
         var text = new System.Text.StringBuilder();
         await foreach (string segment in recognizer.TranscribeAsync(samples, _language, cancellationToken))
             text.Append(segment).Append(' ');
-        return TextCleanup.CollapseRepeats(text.ToString()).Trim();
+        return TextCleanup.Clean(text.ToString()).Trim();
     }
 
     // The user's own corrections ("My words"); diagnostics keep what the model actually wrote.
-    private string Fix(string text) => fixText is null ? text : fixText(text);
+    private string Fix(string text) => fixText is null ? text : fixText(text, _language);
 
     private async Task StopDraftWorkerAsync()
     {

@@ -28,6 +28,23 @@ public sealed class AppSettings
     /// <summary>Words the model keeps getting wrong, with the user's correction ("My words").</summary>
     public List<WordFix> WordFixes { get; set; } = [];
 
+    /// <summary>Spoken punctuation: "فل سٹاپ" writes ۔, "نئی لائن" starts a new line (see <see cref="VoiceCommands"/>).</summary>
+    public bool VoicePunctuation { get; set; } = true;
+
+    /// <summary>
+    /// Every finished sentence is read again by the accurate model in the background and corrected in
+    /// place, so the live text becomes accurate a few seconds after it appears.
+    /// </summary>
+    public bool AutoCorrect { get; set; } = true;
+
+    /// <summary>
+    /// Keyboard shortcut that starts and stops dictation into whichever app has the cursor, from anywhere
+    /// in Windows; one of <see cref="TypingHotkeys"/>, or empty for off.
+    /// </summary>
+    public string TypingHotkey { get; set; } = TypingHotkeys[0];
+
+    public static readonly string[] TypingHotkeys = ["Ctrl+Shift+Space", "Ctrl+Alt+Space", "Ctrl+Shift+U", "F9"];
+
     public static AppSettings Load(string path)
     {
         try

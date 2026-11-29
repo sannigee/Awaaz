@@ -3,6 +3,21 @@
 /// <summary>Repairs typical speech-model glitches in recognized text.</summary>
 public static class TextCleanup
 {
+    /// <summary>All repairs below, in order.</summary>
+    public static string Clean(string text) => FixGreeting(CollapseRepeats(text));
+
+    /// <summary>
+    /// The small Urdu model writes the greeting "السلام علیکم" at the start of an utterance as the
+    /// honorific sign ﷺ (seen in every recording that began with the greeting). Only the start is
+    /// changed, so ﷺ after a name, where it belongs, is kept.
+    /// </summary>
+    public static string FixGreeting(string text)
+    {
+        if (!text.StartsWith('ﷺ')) return text;   // ﷺ
+        string rest = text[1..].TrimStart(' ', '\'', '‘', '’', '"', '،', ',');
+        return rest.Length == 0 ? "السلام علیکم" : "السلام علیکم " + rest;
+    }
+
     /// <summary>
     /// Cuts runaway loops: a single word repeated more than twice ("بو بو بو بو …"), or a phrase of
     /// three or more words repeated back to back, is kept once.

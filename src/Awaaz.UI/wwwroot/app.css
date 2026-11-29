@@ -304,3 +304,11 @@ select {
     .controls { flex-wrap: wrap; }
     .field { min-width: 0; flex: 1; }
 }
+
+/* Type in any app, voice punctuation */
+.hotkey-field { max-width: 260px; margin: 12px 0 4px; }
+.small-print { font-size: 13px; }
+.commands { border-collapse: collapse; margin-top: 4px; }
+.commands th { text-align: start; font-weight: 600; color: var(--muted); font-size: 13px; padding: 4px 24px 4px 0; }
+.commands td { padding: 6px 24px 6px 0; border-top: 1px solid var(--border); }
+.commands td.mark { font-size: 20px; font-family: "Noto Nastaliq Urdu", serif; }

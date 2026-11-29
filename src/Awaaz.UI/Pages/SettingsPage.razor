@@ -1,4 +1,5 @@
 @inject SpeechService Speech
+@inject IPlatformActions Platform
 
 <div class="card">
     <h2>Speech model</h2>
@@ -41,6 +42,15 @@
         <span>
             <strong>Use the graphics card (GPU)</strong>
             <span class="muted">Usually much faster. Turn off if the app crashes or writes nothing.</span>
+        </span>
+    </label>
+    <label class="switch-row">
+        <input type="checkbox" checked="@Speech.Settings.AutoCorrect" @onchange="e => SetAutoCorrect(e.Value is true)" />
+        <span>
+            <strong>Correct automatically while speaking</strong>
+            <span class="muted">Text appears at once; @Speech.AccurateModelFor(Speech.SelectedLanguage.Code).DisplayName then reads
+                each sentence again in the background and corrects it a few seconds later. Uses about 1.5 GB of memory
+                while dictating.@(Speech.ImproveNeedsDownload(Speech.SelectedLanguage.Code) ? " It starts after the first \"Further accurate\", which downloads that model." : "")</span>
         </span>
     </label>
     <label class="switch-row">
@@ -113,6 +123,51 @@
     }
 </div>
 
+<div class="card">
+    <h2>Type in any app <span class="urdu-inline">کسی بھی ایپ میں لکھیں</span></h2>
+    <p class="muted">Put the cursor where you want to write (WhatsApp, Word, a browser…), press the shortcut, speak, and
+        press it again to stop. Awaaz types your words there, and keeps a copy on the Dictation tab.</p>
+    <label class="field hotkey-field">
+        <span class="field-label">Shortcut</span>
+        <select value="@Speech.Settings.TypingHotkey" @onchange="OnHotkeyChanged">
+            <option value="">Off</option>
+            @foreach (var key in AppSettings.TypingHotkeys)
+            {
+                <option value="@key">@key</option>
+            }
+        </select>
+    </label>
+    @if (_hotkeyProblem is not null)
+    {
+        <p class="error">@_hotkeyProblem</p>
+    }
+    <p class="muted small-print">"Further accurate" corrects the copy in Awaaz only, not text already typed into another app.
+        Apps running as administrator do not accept typed text from Awaaz.</p>
+</div>
+
+<div class="card">
+    <h2>Voice punctuation <span class="urdu-inline">بول کر رموزِ اوقاف</span></h2>
+    <label class="switch-row">
+        <input type="checkbox" checked="@Speech.Settings.VoicePunctuation" @onchange="e => SetVoicePunctuation(e.Value is true)" />
+        <span>
+            <strong>Write punctuation when I say it</strong>
+            <span class="muted">Say the word on its own, for example "آپ کیسے ہیں سوالیہ نشان".</span>
+        </span>
+    </label>
+    <table class="commands">
+        <thead><tr><th>Say</th><th>Writes</th></tr></thead>
+        <tbody>
+            @foreach (var command in VoiceCommands.All)
+            {
+                <tr>
+                    <td><span class="urdu-inline">@command.Urdu[0]</span> · @command.English[0]</td>
+                    <td class="@(command.UrduMark.StartsWith('\n') ? null : "mark")">@MarkName(command.UrduMark)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
 <div class="card about">
     <h2>About</h2>
     <p><strong>Awaaz</strong> <span class="urdu-inline">آواز</span>, made by <strong>Sohail</strong>.</p>
@@ -129,6 +184,43 @@
 
 @code {
     [Parameter] public bool IsActive { get; set; }
+
+    private string? _hotkeyProblem;
+
+    protected override void OnInitialized() => ApplyHotkey();
+
+    private void OnHotkeyChanged(ChangeEventArgs e)
+    {
+        Speech.Settings.TypingHotkey = e.Value?.ToString() ?? string.Empty;
+        Speech.SaveSettings();
+        ApplyHotkey();
+    }
+
+    private void ApplyHotkey()
+    {
+        string hotkey = Speech.Settings.TypingHotkey;
+        _hotkeyProblem = Platform.SetTypingHotkey(hotkey) ? null
+            : $"{hotkey} is already used by another app. Choose a different shortcut.";
+    }
+
+    private void SetAutoCorrect(bool enabled)
+    {
+        Speech.Settings.AutoCorrect = enabled;
+        Speech.SaveSettings();
+    }
+
+    private void SetVoicePunctuation(bool enabled)
+    {
+        Speech.Settings.VoicePunctuation = enabled;
+        Speech.SaveSettings();
+    }
+
+    private static string MarkName(string mark) => mark switch
+    {
+        "\n" => "New line",
+        "\n\n" => "New paragraph",
+        _ => mark,
+    };
 
     private string _heard = string.Empty, _correct = string.Empty;
     private string? _fixError;
