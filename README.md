@@ -14,9 +14,16 @@ your own computer: no internet connection, no cloud service, and your voice neve
   through whisper.cpp. The internet is only used once, to download a model.
 - **Picks a model to fit the computer.** Awaaz reads the graphics card memory and RAM and chooses a light,
   CPU-only Urdu model or a larger, more accurate one. In light mode the whole app uses about 330 MB of memory.
-- **Further accurate Urdu · مزید درست اردو.** After dictating, one click re-reads the recorded audio with a
-  larger Urdu model and corrects the text in place. Sentences you already edited are left alone. The large
-  model is downloaded on first use, loaded only when needed and unloaded again afterwards.
+- **Correct automatically while speaking.** Text appears at once from the fast model; a larger Urdu model then
+  reads each finished sentence again in the background and corrects it in place a few seconds later.
+- **Further accurate Urdu · مزید درست اردو.** After dictating, one click re-reads the whole recording in
+  passages of up to 28 seconds with the larger model, which gives it the most context. Sentences you already
+  edited are left alone. The large model is downloaded on first use, loaded only when needed and unloaded
+  again afterwards.
+- **Type in any app · کسی بھی ایپ میں لکھیں.** Put the cursor in WhatsApp, Word or a browser, press
+  **Ctrl+Shift+Space**, speak, and press it again to stop. Awaaz types the (corrected) Urdu there.
+- **Voice punctuation.** Say "فل سٹاپ", "سوالیہ نشان", "کوما", "نئی لائن" or "نیا پیراگراف" (or the
+  English words) to write ۔ ؟ ، or a line break.
 - **My words · میرے الفاظ.** Teach Awaaz the words it gets wrong, such as names. Select the word, press
   *Fix a word*, type the right spelling, and it is corrected from then on.
 - **Other languages.** General Whisper models are available for languages other than Urdu.
@@ -27,11 +34,21 @@ your own computer: no internet connection, no cloud service, and your voice neve
 |---|---|
 | ![Fix a word](docs/screenshots/fix-a-word.png) | ![My words](docs/screenshots/my-words.png) |
 
+![Type in any app and voice punctuation settings](docs/screenshots/type-and-punctuation.png)
+
+## Download
+
+The Windows installer is on the [Releases](../../releases) page. It needs no admin rights and includes the fast
+Urdu model; the accurate model (874 MB) is downloaded the first time you press *Further accurate*.
+
 ## How it works
 
 ```
-Microphone ──► voice activity / chunking ──► Whisper (fast Urdu model, CPU) ──► text on screen
-                                                                                    │
+Microphone ──► pause detection ──► Whisper (fast Urdu model, CPU) ──► text on screen at once
+                                         │
+                                         └──► each sentence's audio ──► Whisper (accurate Urdu model, GPU if any)
+                                                                          ──► sentence corrected in place
+
 "Further accurate" ──► recorded audio, ≤28 s groups ──► Whisper (accurate Urdu model) ──► corrected text
 ```
 
@@ -40,7 +57,9 @@ Microphone ──► voice activity / chunking ──► Whisper (fast Urdu mode
 - The recorded audio of each utterance is kept in memory, so "Further accurate" can read it again with a larger
   model. Consecutive utterances are re-read together, up to 28 seconds per group: Whisper reads at most
   30 seconds at once, and reading neighbouring sentences together stops words being lost at the cuts.
-- Corrections from *My words* are applied to both the live text and the corrected text.
+- Corrections from *My words* and spoken punctuation are applied to both the live text and the corrected text.
+- *Type in any app* registers a system-wide shortcut and sends the text as Unicode keyboard input, so Urdu
+  arrives correctly whatever keyboard layout is active.
 - Speed tuning that made live dictation possible on modest hardware: the audio window is shrunk to the clip
   length, temperature fallback is off, flash attention is on, output length is capped, and the CPU and GPU
   are each given the work that suits them.
@@ -102,7 +121,7 @@ To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php
 - Urdu ↔ English translation
 - English–Urdu dictionary
 - Mobile app (.NET MAUI), reusing the existing UI library
-- Typing directly into other apps
+- A faster accurate model, so corrections keep up with speech on modest laptops
 
 ## Author
 

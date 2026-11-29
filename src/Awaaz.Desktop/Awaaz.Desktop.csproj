@@ -23,7 +23,7 @@
     <AssemblyName>Awaaz</AssemblyName>
     <Product>Awaaz</Product>
     <!-- Keep in step with AppVersion in installer/Awaaz.iss. -->
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <AssemblyTitle>Awaaz by Sohail</AssemblyTitle>
     <Authors>Sohail</Authors>
     <Company>Sohail</Company>
