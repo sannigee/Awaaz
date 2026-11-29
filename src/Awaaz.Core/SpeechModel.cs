@@ -10,6 +10,9 @@ public sealed record SpeechModel(
 {
     private const string WhisperCppModels = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/";
 
+    /// <summary>Awaaz's own Urdu models, converted and quantized for whisper.cpp (public Hugging Face repo).</summary>
+    public const string AwaazModels = "https://huggingface.co/MSohailNawaz/awaaz-urdu-whisper/resolve/main/";
+
     public bool CanDownload => SourceUrl is not null;
 
     /// <summary>Trained only on Urdu; other languages come out wrong.</summary>
@@ -22,7 +25,7 @@ public sealed record SpeechModel(
     /// </summary>
     public static readonly SpeechModel UrduFast = new(
         "urdu-small", "ggml-small-urdu-q8_0.bin", "Urdu fast (small, trained on Urdu)", 252,
-        "Light: about 300 MB of memory, runs on any computer and writes Urdu as you speak. Urdu only.", SourceUrl: null, KeepsUp: true)
+        "Light: about 300 MB of memory, runs on any computer and writes Urdu as you speak. Urdu only.", AwaazModels + "ggml-small-urdu-q8_0.bin", KeepsUp: true)
     {
         UrduOnly = true,
     };
@@ -34,7 +37,7 @@ public sealed record SpeechModel(
     /// </summary>
     public static readonly SpeechModel UrduAccurate = new(
         "urdu-turbo", "ggml-turbo-urdu-awaaz-q8_0.bin", "Urdu accurate (turbo, trained on Urdu)", 834,
-        "Fewest mistakes in Urdu, but heavy: about 1.5 GB of memory and a strong graphics card. Urdu fast shows a live draft meanwhile. Urdu only.", SourceUrl: null, KeepsUp: false)
+        "Fewest mistakes in Urdu, but heavy: about 1.5 GB of memory and a strong graphics card. Urdu fast shows a live draft meanwhile. Urdu only.", AwaazModels + "ggml-turbo-urdu-awaaz-q8_0.bin", KeepsUp: false)
     {
         UrduOnly = true,
     };

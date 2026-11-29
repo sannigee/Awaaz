@@ -1,9 +1,10 @@
 ; Installer for Awaaz by Sohail.
 ; Build: publish the app to ..\dist\app (see build-installer.ps1), then compile this file with ISCC.
-; Installs per user (no admin rights needed) and ships the two Urdu models, so it works offline.
+; Installs per user (no admin rights needed) and ships Urdu fast, so dictation works offline from the start.
+; Urdu accurate is downloaded by the app the first time "Further accurate" is used.
 
 #define AppName "Awaaz"
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 #define ModelDir GetEnv("LOCALAPPDATA") + "\Awaaz\models"
 
 [Setup]
@@ -38,7 +39,6 @@ Source: "..\dist\app\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion; 
   Excludes: "\runtimes\linux-*,\runtimes\macos-*,\runtimes\win-arm64,\runtimes\win-x86,\runtimes\vulkan\linux-x64,\cs,\de,\es,\fr,\it,\ja,\ko,\pl,\pt-BR,\ru,\tr,\zh-Hans,\zh-Hant"
 ; Models: already compressed, so stored as they are.
 Source: "{#ModelDir}\ggml-small-urdu-q8_0.bin"; DestDir: "{app}\models"; Flags: nocompression ignoreversion
-Source: "{#ModelDir}\ggml-turbo-urdu-awaaz-q8_0.bin"; DestDir: "{app}\models"; Flags: nocompression ignoreversion
 ; WebView2 runtime bootstrapper, run only when the runtime is missing (needs internet then).
 Source: "..\dist\redist\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsWebView2
 

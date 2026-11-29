@@ -59,7 +59,10 @@ public sealed class SpeechService(
                 (false, true) => [SpeechModel.Turbo, SpeechModel.Base],
                 (false, false) => [SpeechModel.Base],
             };
-            return preference.FirstOrDefault(m => models.IsDownloaded(m) || m.CanDownload) ?? SpeechModel.Base;
+            // A model already on this computer comes first, so a strong computer is not held up by a large
+            // download; Urdu accurate gets downloaded when the user first asks for "Further accurate".
+            return preference.FirstOrDefault(models.IsDownloaded)
+                ?? preference.FirstOrDefault(m => m.CanDownload) ?? SpeechModel.Base;
         }
     }
 
@@ -161,6 +164,13 @@ public sealed class SpeechService(
     /// <summary>The model "More accurate" uses to read the recorded speech again.</summary>
     public SpeechModel AccurateModelFor(string languageCode) =>
         languageCode == SpeechLanguage.Urdu.Code ? SpeechModel.UrduAccurate : SpeechModel.Turbo;
+
+    /// <summary>The more accurate model for this language is not on this computer yet but can be downloaded.</summary>
+    public bool ImproveNeedsDownload(string languageCode)
+    {
+        var accurate = AccurateModelFor(languageCode);
+        return accurate != SelectedModel && !models.IsDownloaded(accurate) && accurate.CanDownload;
+    }
 
     /// <summary>Whether a more accurate model than the one writing the text is installed for this language.</summary>
     public bool CanImprove(string languageCode)

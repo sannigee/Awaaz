@@ -1,5 +1,5 @@
 # Builds dist\Awaaz-Setup-<version>.exe: publishes the app (self-contained Release) and compiles Awaaz.iss.
-# The two Urdu models are taken from %LOCALAPPDATA%\Awaaz\models on this computer.
+# Urdu fast is taken from %LOCALAPPDATA%\Awaaz\models on this computer; Urdu accurate is downloaded by the app.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $app = Join-Path $root 'dist\app'

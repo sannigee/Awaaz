@@ -109,14 +109,23 @@ else
             @if (_improving is not null)
             {
                 <button class="btn primary" @onclick="() => _improving.Cancel()">
-                    Correcting… @ImproveProgress · Stop
+                    @if (_downloadProgress is { } p)
+                    {
+                        @($"Downloading {Speech.AccurateModelFor(language.Code).DisplayName}… {(int)(p * 100)}% · Stop")
+                    }
+                    else
+                    {
+                        @($"Correcting… {ImproveProgress} · Stop")
+                    }
                 </button>
             }
-            else if (Speech.CanImprove(language.Code))
+            else if (Speech.CanImprove(language.Code) || Speech.ImproveNeedsDownload(language.Code))
             {
                 bool hasSpeech = _pieces.Any(p => !p.Improved && p.Language == language.Code);
+                var accurate = Speech.AccurateModelFor(language.Code);
+                string download = Speech.ImproveNeedsDownload(language.Code) ? $" The first time, {accurate.DisplayName} ({accurate.SizeMb} MB) is downloaded." : "";
                 <button class="btn primary" disabled="@(!idle || !hasSpeech)"
-                        title="@(hasSpeech ? $"Reads your speech again with {Speech.AccurateModelFor(language.Code).DisplayName} and corrects the text" : "Speak first; then press this to correct what was written")"
+                        title="@(hasSpeech ? $"Reads your speech again with {accurate.DisplayName} and corrects the text.{download}" : "Speak first; then press this to correct what was written")"
                         @onclick="() => ImproveAsync(language.Code)">
                     @(language.Code == SpeechLanguage.Urdu.Code ? "Further accurate Urdu · مزید درست اردو" : "Make more accurate")
                 </button>
@@ -359,6 +368,10 @@ else
         if (groups.Count == 0) return;
 
         _improving = new CancellationTokenSource();
+        _error = null;
+        _improveNote = null;
+        if (!await DownloadAccurateAsync(languageCode, _improving.Token)) return;
+
         _improveDone = 0;
         _improveTotal = groups.Count;
         double speechSeconds = groups.Sum(g => g.Sum(p => p.Samples.Length)) / (double)IAudioRecorder.SampleRate;
@@ -416,6 +429,46 @@ else
             _improving = null;
             _improveClock.Stop();
         }
+    }
+
+    private double? _downloadProgress;   // set while the accurate model is being downloaded
+
+    /// <summary>Downloads the accurate model the first time "Further accurate" is used. False if it failed or was stopped.</summary>
+    private async Task<bool> DownloadAccurateAsync(string languageCode, CancellationToken token)
+    {
+        if (!Speech.ImproveNeedsDownload(languageCode)) return true;
+        var model = Speech.AccurateModelFor(languageCode);
+        _downloadProgress = 0;
+        double shown = 0;
+        var progress = new Progress<double>(p =>
+        {
+            _downloadProgress = p;
+            if (p - shown >= 0.01 || p >= 1)
+            {
+                shown = p;
+                StateHasChanged();
+            }
+        });
+        try
+        {
+            await Task.Run(() => Speech.Models.DownloadAsync(model, progress, token));
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            _improveNote = "Download stopped. Press the button again to continue later.";
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not download {model.DisplayName}: {ex.Message}. Check the internet connection and try again.";
+        }
+        finally
+        {
+            _downloadProgress = null;
+        }
+        _improving?.Dispose();
+        _improving = null;
+        return false;
     }
 
     private async Task TickWhileImprovingAsync(CancellationToken token)
