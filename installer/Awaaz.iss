@@ -4,6 +4,7 @@
 ; Urdu accurate is downloaded by the app the first time "Further accurate" is used.
 
 #define AppName "Awaaz"
+; Keep in step with <Version> in src\Awaaz.Desktop\Awaaz.Desktop.csproj.
 #define AppVersion "1.1.0"
 #define ModelDir GetEnv("LOCALAPPDATA") + "\Awaaz\models"
 
