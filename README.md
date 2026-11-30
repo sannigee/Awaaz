@@ -116,12 +116,27 @@ To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php
 ./installer/build-installer.ps1    # writes dist/Awaaz-Setup-<version>.exe
 ```
 
-## Roadmap
+## Next work
 
-- Urdu ↔ English translation
+**In progress: better live accuracy on ordinary laptops.** The fast model writes text at once but makes more
+mistakes; the accurate model corrects it, but on a laptop running on battery the corrections can arrive tens
+of seconds after the speech. Next steps:
+
+- Benchmark the other public Urdu Whisper models (small and turbo fine-tunes) on the FLEURS Urdu test set for
+  both accuracy and speed, and switch to the best fast model and the best accurate model.
+- Give the live corrections more context: re-read neighbouring sentences together, as *Further accurate* does,
+  so words are not lost where one sentence ends and the next begins.
+- Try lighter quantization (q5/q4) of the accurate model, so it runs faster and uses less memory.
+
+**Testing before the 1.2.0 release is final:** *Type in any app* in Notepad, WhatsApp and Word, and the
+spoken-punctuation words as Whisper actually spells them.
+
+**Later:**
+
+- Urdu → English translation, offline
 - English–Urdu dictionary
-- Mobile app (.NET MAUI), reusing the existing UI library
-- A faster accurate model, so corrections keep up with speech on modest laptops
+- Android app (.NET MAUI), reusing the existing UI library
+- A signed installer, so Windows SmartScreen does not warn on install
 
 ## Author
 
