@@ -121,6 +121,7 @@ public sealed class SpeechService(
     /// <summary>Opens or closes the microphone ahead of recording, following the setting.</summary>
     public void ApplyMicrophoneSetting()
     {
+        recorder.Microphone = Settings.Microphone;
         if (Settings.KeepMicrophoneReady) recorder.Prepare();
         else recorder.Release();
     }
@@ -130,6 +131,22 @@ public sealed class SpeechService(
         Settings.KeepMicrophoneReady = keepReady;
         SaveSettings();
         ApplyMicrophoneSetting();
+    }
+
+    /// <summary>The microphones on this computer, for the user to choose from.</summary>
+    public IReadOnlyList<Microphone> GetMicrophones() => recorder.GetMicrophones();
+
+    public bool IsMicrophoneOpen => recorder.IsOpen;
+
+    /// <summary>How loud the open microphone hears it now, from 0 to 1, also while not recording.</summary>
+    public float MicrophoneLevel => recorder.Level;
+
+    /// <summary>Records from the named microphone from now on (null: the Windows default) and remembers it.</summary>
+    public void SetMicrophone(string? name)
+    {
+        Settings.Microphone = name;
+        SaveSettings();
+        recorder.Microphone = name;
     }
 
     public void SetGpu(bool useGpu)

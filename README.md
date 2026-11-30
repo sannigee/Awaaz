@@ -29,7 +29,11 @@ your own computer: no internet connection, no cloud service, and your voice neve
   *Fix a word*, type the right spelling, and it is corrected from then on.
 - **Urdu keyboard · اردو کی بورڈ.** When the cursor is in one of Awaaz's Urdu fields (the text, *Fix a word*,
   *My words*), the keyboard switches to Urdu by itself, and back when the cursor leaves. If Windows has no Urdu
-  keyboard installed, Awaaz shows its own Urdu keys on screen instead.
+  keyboard installed, Awaaz shows its own Urdu keys on screen instead. They can be closed, and brought back
+  with the *Urdu keyboard* button at the bottom.
+- **Choose the microphone.** The Dictation tab shows which microphone Awaaz listens to (the Windows default
+  unless you pick another) with a meter that moves when it hears you, so it is easy to tell which one to
+  speak into. The choice is remembered.
 - **Urdu → English translation · انگریزی ترجمہ.** The *Translate* tab turns Urdu text into English, offline,
   in about a fifth of a second per sentence. Press *English* on the Dictation tab to translate what you said.
   The translation model (139 MB) is downloaded the first time.

@@ -2,6 +2,7 @@
    transcript survives switching tabs; inactive ones are only hidden. *@
 @implements IDisposable
 @inject IPlatformActions Platform
+@inject SpeechService Speech
 @inject IJSRuntime JS
 
 <div class="shell">
@@ -41,9 +42,16 @@
         </section>
     </main>
 
-    @if (_onScreenKeyboard)
+    @if (_inUrduField && ShowOnScreenKeyboard)
     {
-        <UrduKeyboard />
+        <UrduKeyboard WindowsHasUrdu="_windowsHasUrdu" OnClose="() => SetOnScreenKeyboard(false)" />
+    }
+    else if (_inUrduField)
+    {
+        <div class="osk-closed">
+            <button type="button" class="btn small" tabindex="-1" data-keep-focus title="Show Awaaz's Urdu keys on screen"
+                    @onclick="() => SetOnScreenKeyboard(true)">⌨ Urdu keyboard · <span lang="ur">اردو کی بورڈ</span></button>
+        </div>
     }
 </div>
 
@@ -72,7 +80,17 @@
     // ---- Urdu keyboard: fields for Urdu text are marked data-keyboard="ur" ----
 
     private DotNetObjectReference<App>? _self;
-    private bool _onScreenKeyboard;
+    private bool _inUrduField;
+    private bool _windowsHasUrdu;
+
+    // Awaaz's own keys: by default only when Windows has no Urdu keyboard; after that as the user last chose.
+    private bool ShowOnScreenKeyboard => Speech.Settings.UrduOnScreenKeyboard ?? !_windowsHasUrdu;
+
+    private void SetOnScreenKeyboard(bool show)
+    {
+        Speech.Settings.UrduOnScreenKeyboard = show;
+        Speech.SaveSettings();
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -86,9 +104,9 @@
     public Task UrduFieldFocused(bool focused) => InvokeAsync(() =>
     {
         bool installed = Platform.UseUrduKeyboard(focused);
-        bool show = focused && !installed;
-        if (show == _onScreenKeyboard) return;
-        _onScreenKeyboard = show;
+        if (focused == _inUrduField && (!focused || installed == _windowsHasUrdu)) return;
+        _inUrduField = focused;
+        if (focused) _windowsHasUrdu = installed;
         StateHasChanged();
     });
 

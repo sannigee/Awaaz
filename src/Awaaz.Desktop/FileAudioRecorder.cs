@@ -25,6 +25,14 @@ public sealed class FileAudioRecorder(string path) : IAudioRecorder
 
     public void Release() { }
 
+    public IReadOnlyList<Microphone> GetMicrophones() => [new($"Test audio: {Path.GetFileName(path)}", IsDefault: true)];
+
+    public string? Microphone { get; set; }
+
+    public bool IsOpen => IsRecording;
+
+    public float Level => 0;
+
     public void Start()
     {
         var samples = Read(path);

@@ -27,8 +27,11 @@ window.awaaz = {
 
         // On-screen keys write into the field that has the cursor. Acting on mousedown and cancelling it
         // keeps the cursor in that field, and inserting as typed text keeps undo working.
+        // Buttons marked data-keep-focus (showing and closing the keys) also leave the cursor where it is.
         document.addEventListener("mousedown", e => {
-            const key = e.target instanceof Element && e.target.closest(".osk-key");
+            if (!(e.target instanceof Element)) return;
+            if (e.target.closest("[data-keep-focus]")) e.preventDefault();
+            const key = e.target.closest(".osk-key");
             if (!key) return;
             e.preventDefault();
             if (key.dataset.key === "backspace") document.execCommand("delete");

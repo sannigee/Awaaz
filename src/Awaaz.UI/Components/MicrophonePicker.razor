@@ -1,0 +1,115 @@
+@* Which microphone Awaaz records from, with a meter that moves while the open microphone hears something, so
+   the user can tell which one to speak into. Re-renders on its own, so the meter does not redraw the whole page. *@
+@implements IDisposable
+@inject SpeechService Speech
+
+<label class="field mic-field">
+    <span class="field-label">Microphone</span>
+    <select value="@(Speech.Settings.Microphone ?? "")" disabled="@Disabled" title="@(Speech.Settings.Microphone ?? Default?.Name)"
+            @onfocus="Refresh" @onchange="OnChanged">
+        <option value="">Windows default · @(Default is { } d ? Label(d.Name) : "none found")</option>
+        @foreach (var microphone in _microphones)
+        {
+            <option value="@microphone.Name">@Label(microphone.Name)</option>
+        }
+        @if (Missing is { } missing)
+        {
+            <option value="@missing">@Label(missing) (not connected, using the default)</option>
+        }
+    </select>
+    @if (!Disabled && _open)
+    {
+        <span class="level mic-level" title="Moves when this microphone hears you">
+            <span class="level-fill" style="width:@((_level * 100).ToString("F0", System.Globalization.CultureInfo.InvariantCulture))%"></span>
+        </span>
+    }
+    @if (_problem is not null)
+    {
+        <span class="error mic-problem">@_problem</span>
+    }
+</label>
+
+@code {
+    /// <summary>The tab is showing; the meter only runs then.</summary>
+    [Parameter] public bool IsActive { get; set; }
+
+    /// <summary>A recording is on; it keeps its microphone, and the dictation meter shows the level.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    private IReadOnlyList<Microphone> _microphones = [];
+    private string? _problem;
+    private bool _open;
+    private float _level;
+    private CancellationTokenSource? _meter;
+
+    private Microphone? Default => _microphones.FirstOrDefault(m => m.IsDefault);
+
+    // The chosen microphone when it is not plugged in now.
+    private string? Missing => Speech.Settings.Microphone is { } chosen && _microphones.All(m => m.Name != chosen) ? chosen : null;
+
+    // Windows names most of them "Microphone (make and model)"; the make and model are what tell them apart,
+    // and are what Windows Settings shows under each.
+    private static string Label(string name) =>
+        name.StartsWith("Microphone (", StringComparison.Ordinal) && name.EndsWith(')') ? name["Microphone (".Length..^1] : name;
+
+    protected override void OnInitialized() => Refresh();
+
+    protected override void OnParametersSet()
+    {
+        if (IsActive && _meter is null)
+        {
+            _meter = new CancellationTokenSource();
+            _ = RunMeterAsync(_meter.Token);
+        }
+        else if (!IsActive)
+        {
+            StopMeter();
+        }
+    }
+
+    // Microphones can be plugged in while Awaaz runs, so the list is read again whenever it is opened.
+    private void Refresh() => _microphones = Speech.GetMicrophones();
+
+    private void OnChanged(ChangeEventArgs e)
+    {
+        string? name = e.Value?.ToString() is { Length: > 0 } value ? value : null;
+        try
+        {
+            Speech.SetMicrophone(name);
+            _problem = null;
+        }
+        catch (Exception ex)
+        {
+            _problem = $"Could not open this microphone: {ex.Message}";
+        }
+    }
+
+    private async Task RunMeterAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                bool open = Speech.IsMicrophoneOpen;
+                float level = open ? Speech.MicrophoneLevel : 0;
+                if (open == _open && Math.Abs(level - _level) < 0.02f) continue;
+                _open = open;
+                _level = level;
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void StopMeter()
+    {
+        _meter?.Cancel();
+        _meter?.Dispose();
+        _meter = null;
+    }
+
+    public void Dispose() => StopMeter();
+}

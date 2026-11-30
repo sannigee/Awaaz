@@ -21,10 +21,41 @@ public sealed class NAudioRecorder : IAudioRecorder
     private bool _stayOpen;
     private int _buffersUntilStop = -1;
     private ManualResetEventSlim? _tailDelivered;
+    private string? _microphone;
+    private bool _switchAfterRecording;
+    private volatile float _level;
 
     public event EventHandler<float[]>? SamplesAvailable;
 
     public bool IsRecording => _delivering;
+
+    public bool IsOpen => _waveIn is not null;
+
+    public float Level => _waveIn is null ? 0 : _level;
+
+    public IReadOnlyList<Microphone> GetMicrophones() =>
+        [.. WindowsMicrophones.List().Select(d => new Microphone(d.Name, d.IsDefault))];
+
+    public string? Microphone
+    {
+        get => _microphone;
+        set
+        {
+            if (value == _microphone) return;
+            _microphone = value;
+            if (_waveIn is null) return;
+            // A recording keeps its microphone to the end.
+            if (_delivering) _switchAfterRecording = true;
+            else Reopen();
+        }
+    }
+
+    private void Reopen()
+    {
+        _switchAfterRecording = false;
+        Close();
+        Open();
+    }
 
     public void Prepare()
     {
@@ -75,6 +106,7 @@ public sealed class NAudioRecorder : IAudioRecorder
         }
 
         if (!_stayOpen) Close();
+        else if (_switchAfterRecording) Reopen();
     }
 
     private void Open()
@@ -88,9 +120,10 @@ public sealed class NAudioRecorder : IAudioRecorder
         WaveInEvent waveIn;
         try
         {
-            // Windows resamples the default microphone to the format we ask for.
+            // Windows resamples the microphone to the format we ask for.
             waveIn = new WaveInEvent
             {
+                DeviceNumber = DeviceNumber(),
                 WaveFormat = new WaveFormat(IAudioRecorder.SampleRate, 16, 1),
                 BufferMilliseconds = BufferMilliseconds,
             };
@@ -114,11 +147,22 @@ public sealed class NAudioRecorder : IAudioRecorder
         _waveIn = waveIn;
     }
 
+    // The chosen microphone if it is connected, otherwise the one Windows uses by default.
+    private int DeviceNumber()
+    {
+        _switchAfterRecording = false;
+        if (_microphone is not null &&
+            WindowsMicrophones.List().FirstOrDefault(d => d.Name == _microphone) is { } chosen)
+            return chosen.Number;
+        return WindowsMicrophones.PreferredNumber();
+    }
+
     private void Close()
     {
         var waveIn = _waveIn;
         if (waveIn is null) return;
         _waveIn = null;
+        _level = 0;
         waveIn.DataAvailable -= OnData;
         waveIn.StopRecording();
         waveIn.Dispose();
@@ -132,8 +176,14 @@ public sealed class NAudioRecorder : IAudioRecorder
     private void OnData(object? sender, WaveInEventArgs e)
     {
         var samples = new float[e.BytesRecorded / 2];
+        double sumOfSquares = 0;
         for (int i = 0; i < samples.Length; i++)
+        {
             samples[i] = BitConverter.ToInt16(e.Buffer, i * 2) / 32768f;
+            sumOfSquares += samples[i] * samples[i];
+        }
+        // Scaled like the dictation level meter (SpeechChunker), so both read the same.
+        if (samples.Length > 0) _level = (float)Math.Min(1.0, Math.Sqrt(sumOfSquares / samples.Length) * 8);
 
         bool deliver;
         lock (_lock)

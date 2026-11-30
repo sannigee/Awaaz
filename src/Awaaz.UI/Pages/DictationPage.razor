@@ -44,6 +44,8 @@ else
                 </select>
             </label>
 
+            <MicrophonePicker IsActive="@IsActive" Disabled="@(!idle)" />
+
             <button class="mic @(session.State == DictationState.Listening ? "on" : null)"
                     disabled="@(session.State == DictationState.Finishing || _improving is not null)"
                     aria-label="@(idle ? "Start speaking" : "Stop")" @onclick="() => ToggleAsync()">
