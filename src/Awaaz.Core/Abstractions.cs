@@ -22,7 +22,28 @@ public interface IAudioRecorder : IDisposable
     void Start();
 
     void Stop();
+
+    /// <summary>The microphones on this device, for the user to choose from.</summary>
+    IReadOnlyList<Microphone> GetMicrophones();
+
+    /// <summary>
+    /// The name of the microphone to record from; null follows the device's default microphone, as does a
+    /// microphone that is not connected. An open microphone switches over at once.
+    /// </summary>
+    string? Microphone { get; set; }
+
+    /// <summary>Whether the microphone is open now, either prepared or recording.</summary>
+    bool IsOpen { get; }
+
+    /// <summary>
+    /// How loud the latest sound from the open microphone was, from 0 to 1. Also measured while not
+    /// recording, so the user can check which microphone hears them.
+    /// </summary>
+    float Level { get; }
 }
+
+/// <summary>A microphone the user can choose; <paramref name="IsDefault"/> marks the one the device uses by default.</summary>
+public sealed record Microphone(string Name, bool IsDefault);
 
 /// <summary>Offline speech-to-text engine.</summary>
 public interface ISpeechRecognizer : IAsyncDisposable

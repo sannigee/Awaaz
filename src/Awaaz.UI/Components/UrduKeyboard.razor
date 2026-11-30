@@ -1,7 +1,13 @@
-@* Urdu keys on screen, shown while an Urdu field has the cursor and the device has no Urdu keyboard. The keys
-   are handled in app.js (awaaz.watchUrduFields), so the cursor stays in the field while they are pressed. *@
+@* Urdu keys on screen, shown while an Urdu field has the cursor: by itself when the device has no Urdu keyboard,
+   otherwise when the user asks for it. The keys are handled in app.js (awaaz.watchUrduFields), so the cursor stays
+   in the field while they are pressed; data-keep-focus does the same for the close button. *@
 
 <div class="osk" dir="rtl" lang="ur" role="group" aria-label="Urdu keyboard">
+    <div class="osk-head" dir="ltr">
+        <span class="osk-title">Urdu keyboard · <span lang="ur">اردو کی بورڈ</span></span>
+        <button type="button" class="btn small" tabindex="-1" data-keep-focus title="Hide the Urdu keyboard"
+                @onclick="OnClose">Close ✕</button>
+    </div>
     @foreach (var row in Rows)
     {
         <div class="osk-row">
@@ -18,11 +24,19 @@
         <button type="button" class="osk-key osk-space" tabindex="-1" data-key=" ">Space</button>
         <button type="button" class="osk-key osk-wide" tabindex="-1" data-key="backspace" aria-label="Backspace">⌫</button>
     </div>
-    <p class="osk-note" dir="ltr">Windows has no Urdu keyboard on this computer, so Awaaz shows its own. To type Urdu with
-        your keys, add Urdu in Windows Settings → Time &amp; language → Language &amp; region.</p>
+    @if (!WindowsHasUrdu)
+    {
+        <p class="osk-note" dir="ltr">Windows has no Urdu keyboard on this computer, so Awaaz shows its own. To type Urdu with
+            your keys, add Urdu in Windows Settings → Time &amp; language → Language &amp; region.</p>
+    }
 </div>
 
 @code {
+    /// <summary>Windows has an Urdu keyboard (so typing Urdu with the keys works too).</summary>
+    [Parameter] public bool WindowsHasUrdu { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
     // In alphabetical order, which is easiest to find letters in with a mouse.
     private static readonly string[][] Rows =
     [

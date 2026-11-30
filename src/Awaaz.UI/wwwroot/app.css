@@ -216,6 +216,11 @@ select {
     50% { box-shadow: 0 0 0 10px rgb(217 45 32 / 0); }
 }
 
+.mic-field { max-width: 280px; }
+.mic-field select { width: 100%; }
+.mic-level { display: block; height: 4px; margin: 2px 0 0; }
+.mic-problem { font-size: 12px; }
+
 .status { flex: 1; min-width: 0; }
 .level { height: 6px; border-radius: 99px; background: var(--border); overflow: hidden; margin-bottom: 6px; }
 .level-fill { height: 100%; background: var(--accent); transition: width 0.1s; }
@@ -344,6 +349,16 @@ select {
 .osk-space { flex: 6; max-width: 360px; font-size: 14px; }
 .osk-wide { flex: 2; max-width: 100px; }
 .osk-note { margin: 2px 0 0; font-size: 12px; color: var(--muted); text-align: center; }
+.osk-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.osk-title { font-size: 13px; color: var(--muted); }
+.osk-closed {
+    flex: none;
+    display: flex;
+    justify-content: flex-end;
+    padding: 6px 20px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+}
 
 /* Translate */
 .translate { display: flex; flex-direction: column; gap: 14px; height: 100%; }

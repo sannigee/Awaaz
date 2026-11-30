@@ -18,6 +18,15 @@ public sealed class AppSettings
     /// <summary>Keep the microphone open while the app runs, so the first words are not lost to its start-up noise.</summary>
     public bool KeepMicrophoneReady { get; set; } = true;
 
+    /// <summary>The name of the microphone to record from; null uses the Windows default microphone.</summary>
+    public string? Microphone { get; set; }
+
+    /// <summary>
+    /// Whether Awaaz shows its own Urdu keyboard in Urdu fields: null shows it only when Windows has no Urdu
+    /// keyboard; the user's close (false) or show (true) is kept.
+    /// </summary>
+    public bool? UrduOnScreenKeyboard { get; set; }
+
     public int GpuDevice { get; set; }
 
     public double FontScale { get; set; } = 1.0;
