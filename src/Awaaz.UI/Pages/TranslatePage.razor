@@ -1,0 +1,156 @@
+@* Translate tab: Urdu text in, English out, on this computer. The model is downloaded the first time. *@
+@inject TranslationService Translation
+@inject SpeechService Speech
+@inject IPlatformActions Platform
+@inject IJSRuntime JS
+
+<div class="translate">
+    <div class="translate-panes">
+        <label class="pane">
+            <span class="field-label">Urdu · اردو</span>
+            <textarea class="transcript nastaliq" dir="rtl" lang="ur" data-keyboard="ur" style="font-size:@(FontSize)px"
+                      placeholder="یہاں اردو لکھیں، یا Dictation میں بول کر ترجمہ کا بٹن دبائیں…"
+                      @bind="_urdu" @bind:event="oninput"></textarea>
+        </label>
+        <label class="pane">
+            <span class="field-label">English</span>
+            <textarea class="transcript" dir="ltr" lang="en" style="font-size:@(FontSize)px"
+                      placeholder="The English translation appears here." @bind="_english" @bind:event="oninput"></textarea>
+        </label>
+    </div>
+
+    <div class="toolbar">
+        @if (_running is not null)
+        {
+            <button class="btn primary" @onclick="() => _running.Cancel()">@RunningText · Stop</button>
+        }
+        else
+        {
+            <button class="btn primary" disabled="@string.IsNullOrWhiteSpace(_urdu)" title="@DownloadNote"
+                    @onclick="TranslateAsync">Translate to English · انگریزی میں ترجمہ</button>
+        }
+        <button class="btn" disabled="@string.IsNullOrWhiteSpace(_english)" @onclick="CopyAsync">@(_copied ? "Copied" : "Copy English")</button>
+        <button class="btn" disabled="@string.IsNullOrWhiteSpace(_english)" @onclick="SaveAsync">Save…</button>
+        <button class="btn" disabled="@(_running is not null || (string.IsNullOrWhiteSpace(_urdu) && string.IsNullOrWhiteSpace(_english)))"
+                @onclick="Clear">Clear</button>
+        @if (_note is not null)
+        {
+            <span class="muted">@_note</span>
+        }
+        <span class="spacer"></span>
+        <span class="muted engine">@Translation.Model.DisplayName · offline</span>
+    </div>
+
+    @if (_error is not null)
+    {
+        <p class="error">@_error</p>
+    }
+    <p class="muted small-print">Machine translation, made on this computer without the internet. It can be wrong, so check
+        names, numbers and anything important.@(Translation.IsDownloaded ? "" : $" The first translation downloads the model ({Translation.Model.SizeMb} MB).")</p>
+</div>
+
+@code {
+    private string _urdu = string.Empty, _english = string.Empty;
+    private string? _error, _note;
+    private bool _copied;
+    private CancellationTokenSource? _running;
+    private double? _downloadProgress;
+    private int _done, _total;
+
+    private double FontSize => Math.Round(20 * Speech.Settings.FontScale);
+
+    private string? DownloadNote => Translation.IsDownloaded
+        ? null
+        : $"The first time, the translation model ({Translation.Model.SizeMb} MB) is downloaded; after that it works offline.";
+
+    private string RunningText => _downloadProgress is { } p
+        ? $"Downloading the translation model… {(int)(p * 100)}%"
+        : _total > 1 ? $"Translating {_done}/{_total}…" : "Translating…";
+
+    /// <summary>Puts dictated text in and translates it (the Dictation tab's translate button).</summary>
+    public void Translate(string urdu)
+    {
+        if (_running is not null) return;
+        _urdu = urdu.Trim();
+        _english = string.Empty;
+        _ = TranslateAsync();
+    }
+
+    private async Task TranslateAsync()
+    {
+        if (_running is not null || string.IsNullOrWhiteSpace(_urdu)) return;
+        _running = new CancellationTokenSource();
+        var token = _running.Token;
+        _error = _note = null;
+        _done = _total = 0;
+        StateHasChanged();
+        try
+        {
+            if (!Translation.IsDownloaded)
+            {
+                _downloadProgress = 0;
+                double shown = 0;
+                var download = new Progress<double>(p =>
+                {
+                    _downloadProgress = p;
+                    if (p - shown < 0.01 && p < 1) return;
+                    shown = p;
+                    StateHasChanged();
+                });
+                await Task.Run(() => Translation.DownloadAsync(download, token), token);
+                _downloadProgress = null;
+            }
+
+            var progress = new Progress<TranslationProgress>(p =>
+            {
+                (_done, _total, _english) = (p.Done, p.Total, p.Text);
+                StateHasChanged();
+            });
+            _english = await Translation.TranslateAsync(_urdu, progress, token);
+        }
+        catch (OperationCanceledException)
+        {
+            _note = _downloadProgress is null ? "Stopped." : "Download stopped. Press Translate again to continue it.";
+        }
+        catch (Exception ex)
+        {
+            _error = _downloadProgress is null
+                ? $"Could not translate: {ex.Message}"
+                : $"Could not download the translation model: {ex.Message}. Check the internet connection and try again.";
+        }
+        finally
+        {
+            _downloadProgress = null;
+            _running.Dispose();
+            _running = null;
+            StateHasChanged();
+        }
+    }
+
+    private void Clear()
+    {
+        _urdu = _english = string.Empty;
+        _error = _note = null;
+    }
+
+    private async Task CopyAsync()
+    {
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", _english);
+        _copied = true;
+        StateHasChanged();
+        await Task.Delay(1500);
+        _copied = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await Platform.SaveTextFileAsync($"awaaz-english-{DateTime.Now:yyyy-MM-dd-HHmm}.txt", _english);
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not save: {ex.Message}";
+        }
+    }
+}

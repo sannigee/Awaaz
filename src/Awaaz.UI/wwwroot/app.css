@@ -344,3 +344,13 @@ select {
 .osk-space { flex: 6; max-width: 360px; font-size: 14px; }
 .osk-wide { flex: 2; max-width: 100px; }
 .osk-note { margin: 2px 0 0; font-size: 12px; color: var(--muted); text-align: center; }
+
+/* Translate */
+.translate { display: flex; flex-direction: column; gap: 14px; height: 100%; }
+.translate-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.pane { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.pane .transcript { min-height: 200px; }
+
+@media (max-width: 760px) {
+    .translate-panes { grid-template-columns: 1fr; }
+}

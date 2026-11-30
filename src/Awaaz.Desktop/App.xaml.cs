@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Windows;
 using Awaaz.Core;
 using Awaaz.Speech;
+using Awaaz.Translation;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Awaaz.Desktop;
@@ -37,6 +38,8 @@ public partial class App : Application
                 new WhisperSpeechRecognizer(useGpu, gpuDevice, threads) { LoadGpuRuntime = gpuRuntime });
         services.AddSingleton(WindowsDeviceInfo.Read());
         services.AddSingleton<SpeechService>();
+        services.AddSingleton<TranslatorFactory>((directory, threads) => new MarianTranslator(directory, threads));
+        services.AddSingleton<TranslationService>();
 
         _services = services.BuildServiceProvider();
         Resources.Add("Services", _services);

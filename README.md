@@ -30,6 +30,9 @@ your own computer: no internet connection, no cloud service, and your voice neve
 - **Urdu keyboard · اردو کی بورڈ.** When the cursor is in one of Awaaz's Urdu fields (the text, *Fix a word*,
   *My words*), the keyboard switches to Urdu by itself, and back when the cursor leaves. If Windows has no Urdu
   keyboard installed, Awaaz shows its own Urdu keys on screen instead.
+- **Urdu → English translation · انگریزی ترجمہ.** The *Translate* tab turns Urdu text into English, offline,
+  in about a fifth of a second per sentence. Press *English* on the Dictation tab to translate what you said.
+  The translation model (139 MB) is downloaded the first time.
 - **Other languages.** General Whisper models are available for languages other than Urdu.
 - **Windows installer.** A per-user installer (no admin rights needed) with the .NET runtime and the fast Urdu
   model included, so dictation works straight after installing.
@@ -85,6 +88,10 @@ The two Urdu models are hosted on Hugging Face:
 Both were converted from their Hugging Face checkpoints to ggml and quantized to q8_0 (for the accurate model,
 after merging the LoRA adapter into the base model). The training credit belongs to the original authors.
 
+Translation uses [Helsinki-NLP/opus-mt-ur-en](https://huggingface.co/Helsinki-NLP/opus-mt-ur-en) (OPUS-MT,
+Apache-2.0) in an int8 ONNX export, run with ONNX Runtime. It is good on plain and news-like sentences and gets
+some everyday phrases wrong.
+
 ## Tech stack
 
 - **C# / .NET 10**
@@ -93,6 +100,7 @@ after merging the LoRA adapter into the base model). The training credit belongs
 - **Whisper.net** (whisper.cpp) with **Vulkan** GPU support
 - **NAudio** for microphone capture
 - **Python** (PyTorch, whisper.cpp scripts) for model conversion and quantization
+- **ONNX Runtime** and **Microsoft.ML.Tokenizers** (SentencePiece) for translation
 - **Inno Setup** for the Windows installer
 
 ## Project structure
@@ -101,6 +109,7 @@ after merging the LoRA adapter into the base model). The training credit belongs
 |---|---|
 | `src/Awaaz.Core` | Dictation session, model choice, settings, word corrections; no UI or platform code |
 | `src/Awaaz.Speech` | Whisper.net speech recognizer |
+| `src/Awaaz.Translation` | Urdu → English translator (Marian model on ONNX Runtime) |
 | `src/Awaaz.UI` | Razor components shared by the desktop app and a future mobile app |
 | `src/Awaaz.Desktop` | WPF host, microphone capture, Windows hardware detection |
 | `installer` | Inno Setup script and build script for the installer |
@@ -142,7 +151,8 @@ spoken-punctuation words as Whisper actually spells them.
 
 **Later:**
 
-- Urdu → English translation, offline
+- ~~Urdu → English translation, offline~~ Done with OPUS-MT. Next: a more accurate model (IndicTrans2, MIT,
+  is a candidate), and copying the model files to Awaaz's own Hugging Face repo
 - English–Urdu dictionary
 - Android app (.NET MAUI), reusing the existing UI library
 - A signed installer, so Windows SmartScreen does not warn on install

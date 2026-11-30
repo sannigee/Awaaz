@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Awaaz.Core\Awaaz.Core.csproj" />
     <ProjectReference Include="..\Awaaz.Speech\Awaaz.Speech.csproj" />
+    <ProjectReference Include="..\Awaaz.Translation\Awaaz.Translation.csproj" />
     <ProjectReference Include="..\Awaaz.UI\Awaaz.UI.csproj" />
   </ItemGroup>
 

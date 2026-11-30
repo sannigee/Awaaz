@@ -102,6 +102,11 @@ else
         <div class="toolbar">
             <button class="btn" disabled="@string.IsNullOrWhiteSpace(_text)" @onclick="CopyAsync">@(_copied ? "Copied" : "Copy")</button>
             <button class="btn" disabled="@string.IsNullOrWhiteSpace(_text)" @onclick="SaveAsync">Save…</button>
+            @if (language.Code == SpeechLanguage.Urdu.Code)
+            {
+                <button class="btn" disabled="@string.IsNullOrWhiteSpace(_text)" title="Translates this text into English, on this computer"
+                        @onclick="() => OnTranslate.InvokeAsync(_text)">English · ترجمہ</button>
+            }
             <button class="btn" disabled="@(string.IsNullOrWhiteSpace(_text) || _improving is not null)" @onclick="ClearText">Clear</button>
             <button class="btn" disabled="@(string.IsNullOrWhiteSpace(_text) || _improving is not null || _fixing)"
                     title="Select a wrongly written word, then press this to teach Awaaz the right one"
@@ -178,6 +183,9 @@ else
 
 @code {
     [Parameter] public bool IsActive { get; set; }
+
+    /// <summary>The user asked for the text in English.</summary>
+    [Parameter] public EventCallback<string> OnTranslate { get; set; }
 
     private string _text = string.Empty;
     // Each final utterance with its audio, so "more accurate" can read it again and fix its text in place.

@@ -31,7 +31,10 @@
 
     <main class="content">
         <section hidden="@(_active != "dictate")">
-            <DictationPage IsActive="@(_active == "dictate")" />
+            <DictationPage IsActive="@(_active == "dictate")" OnTranslate="TranslateDictation" />
+        </section>
+        <section hidden="@(_active != "translate")">
+            <TranslatePage @ref="_translatePage" />
         </section>
         <section hidden="@(_active != "settings")">
             <SettingsPage IsActive="@(_active == "settings")" />
@@ -50,12 +53,21 @@
     private static readonly Tab[] Tabs =
     [
         new("dictate", "Dictation"),
-        new("translate", "Translate", ComingSoon: true),
+        new("translate", "Translate"),
         new("dictionary", "Dictionary", ComingSoon: true),
         new("settings", "Settings"),
     ];
 
     private string _active = "dictate";
+
+    private TranslatePage? _translatePage;
+
+    // The Dictation tab's translate button: show the Translate tab with the dictated text being translated.
+    private void TranslateDictation(string urdu)
+    {
+        _active = "translate";
+        _translatePage?.Translate(urdu);
+    }
 
     // ---- Urdu keyboard: fields for Urdu text are marked data-keyboard="ur" ----
 
