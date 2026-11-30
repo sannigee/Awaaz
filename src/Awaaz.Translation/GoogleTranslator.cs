@@ -11,8 +11,10 @@ namespace Awaaz.Translation;
 /// </summary>
 public sealed class GoogleTranslator(HttpClient http) : IOnlineTranslator
 {
+    private const string Host = "https://translate.googleapis.com/";
+
     // dt=t asks for the translated text only.
-    private const string Endpoint = "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t";
+    private const string Endpoint = Host + "translate_a/single?client=gtx&dt=t";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
     public string Name => "Google Translate";
@@ -43,15 +45,36 @@ public sealed class GoogleTranslator(HttpClient http) : IOnlineTranslator
         }
         catch (HttpRequestException ex)
         {
-            throw new OnlineTranslationException("No internet connection, or Google Translate could not be reached.", ex);
+            throw new OnlineTranslationException("No internet connection, or Google Translate could not be reached.", unreachable: true, ex);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new OnlineTranslationException("Google Translate did not answer in time.", ex);
+            throw new OnlineTranslationException("Google Translate did not answer in time.", unreachable: true, ex);
         }
         catch (JsonException ex)
         {
-            throw new OnlineTranslationException("Google Translate's answer could not be read.", ex);
+            throw new OnlineTranslationException("Google Translate's answer could not be read.", inner: ex);
+        }
+    }
+
+    // Any answer at all, even "not found" for the bare address, means the service can be reached.
+    public async Task<bool> IsReachableAsync(CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(6));
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Head, Host);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            return true;
+        }
+        catch (HttpRequestException)
+        {
+            return false;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
         }
     }
 

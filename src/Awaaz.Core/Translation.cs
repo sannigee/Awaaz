@@ -1,3 +1,4 @@
+using System.Net.NetworkInformation;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -28,10 +29,29 @@ public interface IOnlineTranslator
     /// <see cref="OnlineTranslationException"/> when the service cannot be used now.
     /// </summary>
     Task<string> TranslateAsync(string text, string from, string to, CancellationToken cancellationToken);
+
+    /// <summary>Whether the service can be reached over the internet now. Sends no text.</summary>
+    Task<bool> IsReachableAsync(CancellationToken cancellationToken);
 }
 
-/// <summary>The online translation service could not be reached or refused; the message says why, for the user.</summary>
-public sealed class OnlineTranslationException(string message, Exception? inner = null) : Exception(message, inner);
+/// <summary>
+/// The online translation service could not be used; the message says why, for the user. <paramref name="unreachable"/>:
+/// it could not be reached at all (no internet), rather than refusing.
+/// </summary>
+public sealed class OnlineTranslationException(string message, bool unreachable = false, Exception? inner = null)
+    : Exception(message, inner)
+{
+    public bool Unreachable => unreachable;
+}
+
+/// <summary>Whether the online translation service can be reached.</summary>
+public enum InternetState
+{
+    Unknown,
+    Checking,
+    Connected,
+    Disconnected,
+}
 
 /// <summary>Which way text is translated.</summary>
 public enum TranslationDirection
@@ -108,6 +128,21 @@ public sealed class TranslationService(ModelStore models, TranslatorFactory crea
     private ITranslator? _translator;
     private CancellationTokenSource? _unload;
 
+    // Translations already made (online pieces, offline sentences). Live translation sends the whole text again
+    // after every pause in typing, so only the part that changed needs the service or the model.
+    private const int MaxRemembered = 1000;
+    private readonly Lock _rememberedLock = new();
+    private readonly Dictionary<string, string> _remembered = [];
+
+    private int _checking;
+    private int _watchingNetwork;
+
+    /// <summary>Whether the online service can be reached, as last checked or seen.</summary>
+    public InternetState Internet { get; private set; } = InternetState.Unknown;
+
+    /// <summary>Raised (on any thread) when <see cref="Internet"/> changes.</summary>
+    public event Action? InternetChanged;
+
     /// <summary>The offline model (Urdu to English).</summary>
     public TranslationModel Model => TranslationModel.UrduToEnglish;
 
@@ -140,12 +175,83 @@ public sealed class TranslationService(ModelStore models, TranslatorFactory crea
 
         try
         {
-            return new TranslationResult(await TranslateOnlineAsync(text, direction, progress, cancellationToken), Online: true);
+            string translated = await TranslateOnlineAsync(text, direction, progress, cancellationToken);
+            SetInternet(InternetState.Connected);
+            return new TranslationResult(translated, Online: true);
         }
-        catch (OnlineTranslationException ex) when (WorksOffline(direction) && IsDownloaded)
+        catch (OnlineTranslationException ex)
         {
+            // A refusal still came over the internet.
+            SetInternet(ex.Unreachable ? InternetState.Disconnected : InternetState.Connected);
+            if (!WorksOffline(direction) || !IsDownloaded) throw;
             string english = await TranslateOfflineAsync(text, progress, cancellationToken);
             return new TranslationResult(english, Online: false, $"{ex.Message} So it was translated on this computer instead, which is less accurate.");
+        }
+    }
+
+    /// <summary>
+    /// Checks whether the online service can be reached (no text is sent) and updates <see cref="Internet"/>.
+    /// From the first check on, changes of network (cable, Wi-Fi) are checked again by themselves.
+    /// </summary>
+    public async Task CheckInternetAsync()
+    {
+        WatchNetwork();
+        if (Interlocked.Exchange(ref _checking, 1) == 1) return;
+        try
+        {
+            if (!NetworkInterface.GetIsNetworkAvailable())
+            {
+                SetInternet(InternetState.Disconnected);
+                return;
+            }
+            if (Internet == InternetState.Unknown) SetInternet(InternetState.Checking);
+            SetInternet(await online.IsReachableAsync(CancellationToken.None) ? InternetState.Connected : InternetState.Disconnected);
+        }
+        finally
+        {
+            Volatile.Write(ref _checking, 0);
+        }
+    }
+
+    private void WatchNetwork()
+    {
+        if (Interlocked.Exchange(ref _watchingNetwork, 1) == 1) return;
+        NetworkChange.NetworkAddressChanged += (_, _) => _ = CheckAfterNetworkChangeAsync();
+        NetworkChange.NetworkAvailabilityChanged += (_, _) => _ = CheckAfterNetworkChangeAsync();
+    }
+
+    // A network that has just come up takes a moment to get its address and reach the internet.
+    private async Task CheckAfterNetworkChangeAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            await CheckInternetAsync();
+        }
+        catch (Exception)
+        {
+            // Checked again on the next change, or when the Translate tab asks.
+        }
+    }
+
+    private void SetInternet(InternetState state)
+    {
+        if (Internet == state) return;
+        Internet = state;
+        InternetChanged?.Invoke();
+    }
+
+    private bool TryRemembered(string key, out string translation)
+    {
+        lock (_rememberedLock) return _remembered.TryGetValue(key, out translation!);
+    }
+
+    private void Remember(string key, string translation)
+    {
+        lock (_rememberedLock)
+        {
+            if (_remembered.Count >= MaxRemembered) _remembered.Clear();
+            _remembered[key] = translation;
         }
     }
 
@@ -169,7 +275,12 @@ public sealed class TranslationService(ModelStore models, TranslatorFactory crea
             int trailing = piece.Length - piece.TrimEnd('\n').Length;
             // The service detects the language it is given, so Urdu written in English letters ("aap kaise
             // hain") works too, in both directions.
-            string translated = await online.TranslateAsync(core, OnlineDetect, direction.ToCode(), cancellationToken);
+            string key = $"online|{direction.ToCode()}|{core}";
+            if (!TryRemembered(key, out string translated))
+            {
+                translated = await online.TranslateAsync(core, OnlineDetect, direction.ToCode(), cancellationToken);
+                Remember(key, translated);
+            }
             result.Append('\n', leading).Append(translated.Trim('\n')).Append('\n', trailing);
             progress?.Report(new TranslationProgress(++done, total, result.ToString()));
         }
@@ -266,7 +377,6 @@ public sealed class TranslationService(ModelStore models, TranslatorFactory crea
             try
             {
                 _unload?.Cancel();
-                _translator ??= createTranslator(models.GetDirectory(Model), Math.Max(1, Environment.ProcessorCount / 2));
 
                 var result = new StringBuilder();
                 foreach (var (sentences, index) in lines.Select((l, i) => (l, i)))
@@ -274,7 +384,14 @@ public sealed class TranslationService(ModelStore models, TranslatorFactory crea
                     if (index > 0) result.Append('\n');
                     foreach (var sentence in sentences)
                     {
-                        string english = _translator.Translate(sentence, cancellationToken);
+                        string key = $"offline|en|{sentence}";
+                        if (!TryRemembered(key, out string english))
+                        {
+                            // Loaded only when a sentence is not remembered.
+                            _translator ??= createTranslator(models.GetDirectory(Model), Math.Max(1, Environment.ProcessorCount / 2));
+                            english = _translator.Translate(sentence, cancellationToken);
+                            Remember(key, english);
+                        }
                         if (english.Length > 0 && result.Length > 0 && result[^1] != '\n') result.Append(' ');
                         result.Append(english);
                         progress?.Report(new TranslationProgress(++done, total, result.ToString()));

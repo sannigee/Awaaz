@@ -33,6 +33,9 @@ public sealed class AppSettings
     /// </summary>
     public bool TranslateOnline { get; set; } = true;
 
+    /// <summary>Translate while the user types (after a short pause), instead of only when Translate is pressed.</summary>
+    public bool TranslateLive { get; set; } = true;
+
     public int GpuDevice { get; set; }
 
     public double FontScale { get; set; } = 1.0;

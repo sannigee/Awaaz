@@ -1,5 +1,7 @@
-@* Translate tab: Urdu ⇄ English. Online (Google Translate) by default, which is more accurate and works both ways;
-   offline on this computer for Urdu → English, with a model downloaded the first time. *@
+@* Translate tab: Urdu ⇄ English, translated while the user types. Online (Google Translate) by default, which is
+   more accurate and works both ways; offline on this computer for Urdu → English, with a model downloaded the
+   first time. Shows whether the online service can be reached. *@
+@implements IDisposable
 @inject TranslationService Translation
 @inject SpeechService Speech
 @inject IPlatformActions Platform
@@ -10,41 +12,53 @@
         <label class="field-label pane-from" for="translate-source">@LanguageName(FromUrdu)@(FromUrdu && Online ? " (or Roman Urdu)" : "")</label>
         <textarea id="translate-source" @attributes="TextAttributes(FromUrdu)" style="font-size:@(FontSize)px"
                   placeholder="@(FromUrdu ? UrduPlaceholder : "Type or paste English here.")"
-                  @bind="_source" @bind:event="oninput" @onkeydown="OnSourceKeyDown"></textarea>
+                  @bind="_source" @bind:event="oninput" @bind:after="OnSourceEdited" @onkeydown="OnSourceKeyDown"></textarea>
 
-        <button type="button" class="btn icon swap" disabled="@(_running is not null)" @onclick="Swap"
+        <button type="button" class="btn icon swap" disabled="@(_downloadProgress is not null)" @onclick="Swap"
                 title="@($"Swap: translate {LanguageName(!FromUrdu)} to {LanguageName(FromUrdu)}")" aria-label="Swap languages">⇄</button>
 
         <label class="field-label pane-to" for="translate-target">@LanguageName(!FromUrdu)</label>
-        <textarea id="translate-target" @attributes="TextAttributes(!FromUrdu)" style="font-size:@(FontSize)px"
+        <textarea id="translate-target" @attributes="TextAttributes(!FromUrdu, stale: _waitingForInternet && Online)" style="font-size:@(FontSize)px"
                   placeholder="@(FromUrdu ? "The English translation appears here." : "اردو ترجمہ یہاں آئے گا۔")"
                   @bind="_target" @bind:event="oninput"></textarea>
     </div>
 
     <div class="toolbar">
-        @if (_running is not null)
+        @if (_running is not null && (_manualRun || _downloadProgress is not null))
         {
             <button class="btn primary" @onclick="() => _running.Cancel()">@RunningText · Stop</button>
         }
         else
         {
             <button class="btn primary" disabled="@(string.IsNullOrWhiteSpace(_source) || !CanTranslate)" title="@ButtonNote"
-                    @onclick="TranslateAsync">@(FromUrdu ? "Translate to English · انگریزی میں ترجمہ" : "Translate to Urdu · اردو میں ترجمہ")</button>
+                    @onclick="TranslateNowAsync">@(FromUrdu ? "Translate to English · انگریزی میں ترجمہ" : "Translate to Urdu · اردو میں ترجمہ")</button>
         }
         <button class="btn" disabled="@string.IsNullOrWhiteSpace(_target)" @onclick="CopyAsync">@(_copied ? "Copied" : $"Copy {LanguageShortName(!FromUrdu)}")</button>
         <button class="btn" disabled="@string.IsNullOrWhiteSpace(_target)" @onclick="SaveAsync">Save…</button>
-        <button class="btn" disabled="@(_running is not null || (string.IsNullOrWhiteSpace(_source) && string.IsNullOrWhiteSpace(_target)))"
+        <button class="btn" disabled="@(_downloadProgress is not null || (string.IsNullOrWhiteSpace(_source) && string.IsNullOrWhiteSpace(_target)))"
                 @onclick="Clear">Clear</button>
-        @if (_note is not null)
+        @if (_running is not null && !_manualRun && _downloadProgress is null)
         {
-            <span class="muted">@_note</span>
+            <span class="muted">@RunningText</span>
         }
-        <span class="spacer"></span>
-        <select class="engine-pick" aria-label="How to translate" disabled="@(_running is not null)"
-                value="@(Online ? "online" : "offline")" @onchange="OnEngineChanged">
-            <option value="online">Online · @Translation.OnlineName</option>
-            <option value="offline">Offline · on this computer</option>
-        </select>
+        else if (_waitingForInternet && Online)
+        {
+            <span class="muted">Waiting for the internet…</span>
+        }
+        <span class="translate-options">
+            <label class="live-toggle" title="Translate after each pause in typing, without pressing Translate">
+                <input type="checkbox" checked="@Live" @onchange="OnLiveChanged" /> As you type
+            </label>
+            <select class="engine-pick" aria-label="How to translate" disabled="@(_downloadProgress is not null)"
+                    value="@(Online ? "online" : "offline")" @onchange="OnEngineChanged">
+                <option value="online">Online · @Translation.OnlineName</option>
+                <option value="offline">Offline · on this computer</option>
+            </select>
+            @if (Online)
+            {
+                <span class="net @InternetClass" role="status" title="@InternetTitle">● @InternetText</span>
+            }
+        </span>
     </div>
 
     @if (_error is not null)
@@ -55,35 +69,70 @@
     {
         <p class="notice">English → Urdu works online only. Choose Online, or swap to translate Urdu → English.</p>
     }
+    else if (Online && Translation.Internet == InternetState.Disconnected)
+    {
+        <p class="error">@NoInternetText</p>
+    }
+    @if (_note is not null)
+    {
+        <p class="muted">@_note</p>
+    }
     @if (Online)
     {
         <p class="muted small-print">Online: the text is sent to @Translation.OnlineName over the internet (speech recognition
             stays on this computer). Urdu can also be written in English letters, like "aap kaise hain". Machine translation
-            can be wrong, so check names, numbers and anything important. Ctrl+Enter translates.</p>
+            can be wrong, so check names, numbers and anything important. Ctrl+Enter translates at once.</p>
     }
     else
     {
         <p class="muted small-print">Offline: translated on this computer without the internet, Urdu → English only, with
-            @Translation.Model.DisplayName. It is less accurate than online and gets some everyday phrases wrong.@(Translation.IsDownloaded ? "" : $" The first translation downloads the model ({Translation.Model.SizeMb} MB).")</p>
+            @Translation.Model.DisplayName. It is less accurate than online and gets some everyday phrases wrong.@(Translation.IsDownloaded ? "" : $" The first translation (press Translate) downloads the model ({Translation.Model.SizeMb} MB).")</p>
     }
 </div>
 
 @code {
     private const string UrduPlaceholder = "یہاں اردو لکھیں، یا Dictation میں بول کر ترجمہ کا بٹن دبائیں…";
 
+    // Typing pauses this long before the text is translated: short enough to feel live, long enough not to send
+    // every letter.
+    private static readonly TimeSpan LiveDelay = TimeSpan.FromMilliseconds(600);
+
+    // How often a lost connection is checked again while the tab shows (no text is sent).
+    private static readonly TimeSpan RecheckEvery = TimeSpan.FromSeconds(10);
+
+    /// <summary>The tab is showing: the connection is checked only then.</summary>
+    [Parameter] public bool IsActive { get; set; }
+
     private TranslationDirection _direction = TranslationDirection.UrduToEnglish;
     private string _source = string.Empty, _target = string.Empty;
     private string? _error, _note;
     private bool _copied;
+
+    // The translation running now; a newer one cancels it, and only the newest one's results are shown.
     private CancellationTokenSource? _running;
+    private int _runId;
+    private bool _manualRun;
     private double? _downloadProgress;
     private int _done, _total;
+
+    private CancellationTokenSource? _typingPause;
+    private CancellationTokenSource? _recheck;
+    private bool _waitingForInternet;
+
+    // What the target holds a translation of, and whether it was made online, so it is redone online once the
+    // internet is back.
+    private string? _translatedSource;
+    private bool _translatedOnline;
 
     private bool FromUrdu => _direction == TranslationDirection.UrduToEnglish;
 
     private bool Online => Speech.Settings.TranslateOnline;
 
+    private bool Live => Speech.Settings.TranslateLive;
+
     private bool CanTranslate => Online || TranslationService.WorksOffline(_direction);
+
+    private bool CanFallBackOffline => TranslationService.WorksOffline(_direction) && Translation.IsDownloaded;
 
     private double FontSize => Math.Round(20 * Speech.Settings.FontScale);
 
@@ -91,10 +140,15 @@
 
     private static string LanguageShortName(bool urdu) => urdu ? "Urdu" : "English";
 
-    // Urdu text is right to left in Nastaliq and gets the Urdu keyboard (data-keyboard, see App.razor).
-    private static Dictionary<string, object> TextAttributes(bool urdu) => urdu
-        ? new() { ["class"] = "transcript nastaliq", ["dir"] = "rtl", ["lang"] = "ur", ["data-keyboard"] = "ur" }
-        : new() { ["class"] = "transcript", ["dir"] = "ltr", ["lang"] = "en" };
+    // Urdu text is right to left in Nastaliq and gets the Urdu keyboard (data-keyboard, see App.razor). A stale
+    // translation (of text that changed while waiting for the internet) is shown faded.
+    private static Dictionary<string, object> TextAttributes(bool urdu, bool stale = false)
+    {
+        string classes = (urdu ? "transcript nastaliq" : "transcript") + (stale ? " stale" : "");
+        return urdu
+            ? new() { ["class"] = classes, ["dir"] = "rtl", ["lang"] = "ur", ["data-keyboard"] = "ur" }
+            : new() { ["class"] = classes, ["dir"] = "ltr", ["lang"] = "en" };
+    }
 
     private string? ButtonNote => !Online && !Translation.IsDownloaded
         ? $"The first time, the translation model ({Translation.Model.SizeMb} MB) is downloaded; after that it works offline."
@@ -104,22 +158,154 @@
         ? $"Downloading the translation model… {(int)(p * 100)}%"
         : _total > 1 ? $"Translating {_done}/{_total}…" : "Translating…";
 
+    private string InternetText => Translation.Internet switch
+    {
+        InternetState.Connected => "Connected",
+        InternetState.Disconnected => "No internet",
+        _ => "Checking…",
+    };
+
+    private string InternetClass => Translation.Internet switch
+    {
+        InternetState.Connected => "net-ok",
+        InternetState.Disconnected => "net-bad",
+        _ => "net-wait",
+    };
+
+    private string InternetTitle => Translation.Internet switch
+    {
+        InternetState.Connected => $"{Translation.OnlineName} can be reached",
+        InternetState.Disconnected => $"{Translation.OnlineName} cannot be reached; checked again every few seconds",
+        _ => "Checking the internet connection",
+    };
+
+    private string NoInternetText => CanFallBackOffline
+        ? "No internet connection: Urdu is translated on this computer meanwhile (less accurate), and online again when the connection is back."
+        : TranslationService.WorksOffline(_direction)
+            ? "No internet connection. Translation goes on by itself when it is back; or choose Offline to translate Urdu → English on this computer."
+            : "No internet connection. English → Urdu needs the internet; it translates by itself when the connection is back.";
+
+    protected override void OnInitialized() => Translation.InternetChanged += OnInternetChanged;
+
+    protected override void OnParametersSet()
+    {
+        if (IsActive && _recheck is null)
+        {
+            _recheck = new CancellationTokenSource();
+            _ = WatchInternetAsync(_recheck.Token);
+        }
+        else if (!IsActive)
+        {
+            StopWatchingInternet();
+        }
+    }
+
+    // While the tab shows: check the connection at once, then again every few seconds while it is lost.
+    // Changes of network are also noticed by the service itself.
+    private async Task WatchInternetAsync(CancellationToken token)
+    {
+        try
+        {
+            if (Online && Translation.Internet != InternetState.Connected) await Translation.CheckInternetAsync();
+            using var timer = new PeriodicTimer(RecheckEvery);
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (Online && Translation.Internet == InternetState.Disconnected) await Translation.CheckInternetAsync();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void StopWatchingInternet()
+    {
+        _recheck?.Cancel();
+        _recheck?.Dispose();
+        _recheck = null;
+    }
+
+    private void OnInternetChanged() => _ = InvokeAsync(() =>
+    {
+        // Back online: what was typed meanwhile, or translated offline meanwhile, is translated online now.
+        if (Translation.Internet == InternetState.Connected && Online && Live && _running is null &&
+            !string.IsNullOrWhiteSpace(_source) && (_translatedSource != _source || !_translatedOnline))
+        {
+            _ = RunAsync(live: true);
+        }
+        StateHasChanged();
+    });
+
     /// <summary>Puts dictated Urdu in and translates it to English (the Dictation tab's translate button).</summary>
     public void Translate(string urdu)
     {
-        if (_running is not null) return;
+        if (_downloadProgress is not null) return;
+        CancelTypingPause();
         _direction = TranslationDirection.UrduToEnglish;
         _source = urdu.Trim();
         _target = string.Empty;
-        _ = TranslateAsync();
+        _ = RunAsync(live: false);
+    }
+
+    // Each change of the text waits for a pause in typing, then translates.
+    private void OnSourceEdited()
+    {
+        if (!Live) return;
+        CancelTypingPause();
+        if (string.IsNullOrWhiteSpace(_source))
+        {
+            CancelRunning();
+            _target = string.Empty;
+            _error = _note = null;
+            _translatedSource = null;
+            _waitingForInternet = false;
+            return;
+        }
+        _typingPause = new CancellationTokenSource();
+        _ = TranslateAfterPauseAsync(_typingPause.Token);
+    }
+
+    private async Task TranslateAfterPauseAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(LiveDelay, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        await RunAsync(live: true);
+    }
+
+    private void CancelTypingPause()
+    {
+        _typingPause?.Cancel();
+        _typingPause?.Dispose();
+        _typingPause = null;
+    }
+
+    private void CancelRunning()
+    {
+        if (_downloadProgress is null) _running?.Cancel();
+    }
+
+    private Task TranslateNowAsync()
+    {
+        CancelTypingPause();
+        return RunAsync(live: false);
     }
 
     // The translation becomes the text to translate back, as in other translators.
     private void Swap()
     {
+        CancelTypingPause();
+        CancelRunning();
         _direction = _direction.Reversed();
         (_source, _target) = (_target, _source);
+        _translatedSource = _source;
         _error = _note = null;
+        _waitingForInternet = false;
     }
 
     private void OnEngineChanged(ChangeEventArgs e)
@@ -127,20 +313,53 @@
         Speech.Settings.TranslateOnline = e.Value?.ToString() != "offline";
         Speech.SaveSettings();
         _error = _note = null;
+        _waitingForInternet = false;
+        if (Online && Translation.Internet != InternetState.Connected) _ = Translation.CheckInternetAsync();
+        if (Live) _ = RunAsync(live: true);
+    }
+
+    private void OnLiveChanged(ChangeEventArgs e)
+    {
+        Speech.Settings.TranslateLive = e.Value is true;
+        Speech.SaveSettings();
+        if (Live && _translatedSource != _source) _ = RunAsync(live: true);
     }
 
     private async Task OnSourceKeyDown(KeyboardEventArgs e)
     {
-        if (e.CtrlKey && e.Key == "Enter") await TranslateAsync();
+        if (e.CtrlKey && e.Key == "Enter") await TranslateNowAsync();
     }
 
-    private async Task TranslateAsync()
+    private async Task RunAsync(bool live)
     {
-        if (_running is not null || string.IsNullOrWhiteSpace(_source) || !CanTranslate) return;
-        _running = new CancellationTokenSource();
-        var token = _running.Token;
+        if (string.IsNullOrWhiteSpace(_source) || !CanTranslate || _downloadProgress is not null) return;
+
         bool online = Online;
-        _error = _note = null;
+        string? note = null;
+        _waitingForInternet = false;
+        if (live && online && Translation.Internet == InternetState.Disconnected)
+        {
+            // Not sent while the internet is known to be gone: Urdu is translated offline meanwhile if it can be,
+            // otherwise the text waits for the connection (see OnInternetChanged).
+            if (!CanFallBackOffline)
+            {
+                _waitingForInternet = true;
+                StateHasChanged();
+                return;
+            }
+            online = false;
+            note = "No internet connection, so this was translated on this computer, which is less accurate.";
+        }
+        // The offline model is downloaded only when Translate is pressed, never while typing.
+        if (live && !online && !Translation.IsDownloaded) return;
+
+        CancelRunning();
+        var cancel = _running = new CancellationTokenSource();
+        var token = cancel.Token;
+        int run = ++_runId;
+        _manualRun = !live;
+        string source = _source;
+        _error = null;
         _done = _total = 0;
         StateHasChanged();
         try
@@ -162,41 +381,64 @@
 
             var progress = new Progress<TranslationProgress>(p =>
             {
+                if (run != _runId) return;
                 (_done, _total, _target) = (p.Done, p.Total, p.Text);
                 StateHasChanged();
             });
-            var result = await Translation.TranslateAsync(_source, _direction, online, progress, token);
+            var result = await Translation.TranslateAsync(source, _direction, online, progress, token);
+            if (run != _runId) return;
             _target = result.Text;
-            _note = result.Note;
+            _note = result.Note ?? note;
+            _translatedSource = source;
+            _translatedOnline = result.Online;
         }
         catch (OperationCanceledException)
         {
-            _note = _downloadProgress is null ? "Stopped." : "Download stopped. Press Translate again to continue it.";
+            if (run == _runId && !live)
+                _note = _downloadProgress is null ? "Stopped." : "Download stopped. Press Translate again to continue it.";
         }
         catch (OnlineTranslationException ex)
         {
-            _error = $"Could not translate online: {ex.Message} Check the internet connection and try again" +
-                     (TranslationService.WorksOffline(_direction) ? ", or choose Offline." : ".");
+            if (run != _runId) return;
+            // While typing, a lost connection is shown by the connection status; the text waits for it.
+            if (live && ex.Unreachable)
+            {
+                _waitingForInternet = true;
+            }
+            else
+            {
+                _error = $"Could not translate online: {ex.Message} Check the internet connection and try again" +
+                         (TranslationService.WorksOffline(_direction) ? ", or choose Offline." : ".");
+            }
         }
         catch (Exception ex)
         {
+            if (run != _runId) return;
             _error = _downloadProgress is null
                 ? $"Could not translate: {ex.Message}"
                 : $"Could not download the translation model: {ex.Message}. Check the internet connection and try again.";
         }
         finally
         {
-            _downloadProgress = null;
-            _running.Dispose();
-            _running = null;
+            if (run == _runId)
+            {
+                _downloadProgress = null;
+                _running = null;
+                _manualRun = false;
+            }
+            cancel.Dispose();
             StateHasChanged();
         }
     }
 
     private void Clear()
     {
+        CancelTypingPause();
+        CancelRunning();
         _source = _target = string.Empty;
+        _translatedSource = null;
         _error = _note = null;
+        _waitingForInternet = false;
     }
 
     private async Task CopyAsync()
@@ -219,5 +461,13 @@
         {
             _error = $"Could not save: {ex.Message}";
         }
+    }
+
+    public void Dispose()
+    {
+        Translation.InternetChanged -= OnInternetChanged;
+        StopWatchingInternet();
+        CancelTypingPause();
+        _running?.Cancel();
     }
 }

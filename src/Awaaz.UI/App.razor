@@ -35,7 +35,7 @@
             <DictationPage IsActive="@(_active == "dictate")" OnTranslate="TranslateDictation" />
         </section>
         <section hidden="@(_active != "translate")">
-            <TranslatePage @ref="_translatePage" />
+            <TranslatePage @ref="_translatePage" IsActive="@(_active == "translate")" />
         </section>
         <section hidden="@(_active != "settings")">
             <SettingsPage IsActive="@(_active == "settings")" />
