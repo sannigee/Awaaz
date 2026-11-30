@@ -40,7 +40,9 @@ online translation, which can be switched off, sends text over the internet.
   English into Urdu. By default it uses Google Translate online, which is far more accurate and also understands
   Urdu written in English letters ("aap kaise hain"); the text is sent to Google. It can also translate Urdu into
   English offline, on this computer (the model, 139 MB, is downloaded the first time); without an internet
-  connection Awaaz falls back to that. Press *English* on the Dictation tab to translate what you said.
+  connection Awaaz falls back to that. Text is translated as you type, a moment after each pause, and the tab
+  shows whether the internet is connected: when it is lost, the text waits and is translated by itself when the
+  connection is back. Press *English* on the Dictation tab to translate what you said.
 - **Other languages.** General Whisper models are available for languages other than Urdu.
 - **Windows installer.** A per-user installer (no admin rights needed) with the .NET runtime and the fast Urdu
   model included, so dictation works straight after installing.

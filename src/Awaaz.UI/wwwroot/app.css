@@ -391,6 +391,16 @@ select {
 .translate-panes .transcript { min-height: 160px; height: 100%; }
 .swap { grid-area: swap; align-self: center; font-size: 18px; }
 .engine-pick { padding: 6px 8px; font-size: 14px; }
+.translate-options { margin-inline-start: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.transcript.stale { opacity: 0.5; }
+.live-toggle { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); cursor: pointer; }
+.live-toggle input { width: 16px; height: 16px; accent-color: var(--accent); }
+
+/* Whether the online translation service can be reached */
+.net { font-size: 13px; white-space: nowrap; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--border); }
+.net-ok { color: var(--accent); }
+.net-bad { color: var(--danger); border-color: var(--danger); }
+.net-wait { color: var(--muted); }
 
 @media (max-width: 760px) {
     .translate-panes {
