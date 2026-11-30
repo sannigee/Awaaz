@@ -27,6 +27,12 @@ public sealed class AppSettings
     /// </summary>
     public bool? UrduOnScreenKeyboard { get; set; }
 
+    /// <summary>
+    /// Translate through the online service (more accurate, both directions; the text is sent over the
+    /// internet) instead of on this computer (Urdu to English only).
+    /// </summary>
+    public bool TranslateOnline { get; set; } = true;
+
     public int GpuDevice { get; set; }
 
     public double FontScale { get; set; } = 1.0;

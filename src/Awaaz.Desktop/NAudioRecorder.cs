@@ -24,6 +24,8 @@ public sealed class NAudioRecorder : IAudioRecorder
     private string? _microphone;
     private bool _switchAfterRecording;
     private volatile float _level;
+    private readonly MicrophoneCheck _check = new();
+    private volatile string? _openName;
 
     public event EventHandler<float[]>? SamplesAvailable;
 
@@ -32,6 +34,10 @@ public sealed class NAudioRecorder : IAudioRecorder
     public bool IsOpen => _waveIn is not null;
 
     public float Level => _waveIn is null ? 0 : _level;
+
+    public MicrophoneSound Sound => _waveIn is null ? MicrophoneSound.Unknown : _check.Sound;
+
+    public string? OpenMicrophone => _waveIn is null ? null : _openName;
 
     public IReadOnlyList<Microphone> GetMicrophones() =>
         [.. WindowsMicrophones.List().Select(d => new Microphone(d.Name, d.IsDefault))];
@@ -123,7 +129,7 @@ public sealed class NAudioRecorder : IAudioRecorder
             // Windows resamples the microphone to the format we ask for.
             waveIn = new WaveInEvent
             {
-                DeviceNumber = DeviceNumber(),
+                DeviceNumber = ChooseDevice(),
                 WaveFormat = new WaveFormat(IAudioRecorder.SampleRate, 16, 1),
                 BufferMilliseconds = BufferMilliseconds,
             };
@@ -148,13 +154,15 @@ public sealed class NAudioRecorder : IAudioRecorder
     }
 
     // The chosen microphone if it is connected, otherwise the one Windows uses by default.
-    private int DeviceNumber()
+    private int ChooseDevice()
     {
         _switchAfterRecording = false;
-        if (_microphone is not null &&
-            WindowsMicrophones.List().FirstOrDefault(d => d.Name == _microphone) is { } chosen)
-            return chosen.Number;
-        return WindowsMicrophones.PreferredNumber();
+        _check.Reset();
+        var devices = WindowsMicrophones.List();
+        var device = devices.FirstOrDefault(d => _microphone is not null && d.Name == _microphone)
+                     ?? devices.FirstOrDefault(d => d.IsDefault);
+        _openName = device?.Name;
+        return device?.Number ?? WindowsMicrophones.DefaultNumber;
     }
 
     private void Close()
@@ -184,6 +192,7 @@ public sealed class NAudioRecorder : IAudioRecorder
         }
         // Scaled like the dictation level meter (SpeechChunker), so both read the same.
         if (samples.Length > 0) _level = (float)Math.Min(1.0, Math.Sqrt(sumOfSquares / samples.Length) * 8);
+        _check.Add(samples);
 
         bool deliver;
         lock (_lock)

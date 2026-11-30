@@ -112,7 +112,10 @@ public sealed class SpeechService(
 
     // Models that keep up with speech run on the CPU: that works on any computer, needs no graphics
     // driver, and in testing Urdu fast was already 2x faster than speech there.
-    private bool UseGpu => Settings.UseGpu && !SelectedModel.KeepsUp;
+    private bool UseGpu => GpuEnabled && !SelectedModel.KeepsUp;
+
+    // The graphics card is used when allowed and when it is faster than the processor (see DeviceInfo.GpuHelps).
+    private bool GpuEnabled => Settings.UseGpu && device.GpuHelps;
 
     private string LoadKey => $"{SelectedModel.Key}|{UseDraft}|{DraftModel.Key}";
 
@@ -140,6 +143,9 @@ public sealed class SpeechService(
 
     /// <summary>How loud the open microphone hears it now, from 0 to 1, also while not recording.</summary>
     public float MicrophoneLevel => recorder.Level;
+
+    /// <summary>Whether the open microphone sends sound, nothing at all, or cuts out between sounds.</summary>
+    public MicrophoneSound MicrophoneSound => recorder.Sound;
 
     /// <summary>Records from the named microphone from now on (null: the Windows default) and remembers it.</summary>
     public void SetMicrophone(string? name)
@@ -170,7 +176,7 @@ public sealed class SpeechService(
 
         // Leave a couple of cores for the draft model so the preview keeps up.
         int cores = Math.Max(1, Environment.ProcessorCount / 2);
-        _final = createRecognizer(UseGpu, Settings.GpuDevice, UseDraft ? Math.Max(1, cores - 1) : cores, Settings.UseGpu);
+        _final = createRecognizer(UseGpu, Settings.GpuDevice, UseDraft ? Math.Max(1, cores - 1) : cores, GpuEnabled);
         await _final.LoadAsync(models.GetPath(SelectedModel), cancellationToken);
 
         if (UseDraft)
@@ -294,7 +300,7 @@ public sealed class SpeechService(
             _accurate = null;
 
             var recognizer = createRecognizer(
-                Settings.UseGpu, Settings.GpuDevice, Math.Max(1, Environment.ProcessorCount / 2), Settings.UseGpu);
+                GpuEnabled, Settings.GpuDevice, Math.Max(1, Environment.ProcessorCount / 2), GpuEnabled);
             await recognizer.LoadAsync(models.GetPath(model), cancellationToken);
             (_accurate, _accurateModel) = (recognizer, model);
             return recognizer;
@@ -335,7 +341,7 @@ public sealed class SpeechService(
 
             // The draft always runs on the CPU: sharing the GPU with the final model made both
             // about 2.5x slower in testing, while CPU + GPU run side by side without slowing the final text.
-            var draft = createRecognizer(false, Settings.GpuDevice, 2, Settings.UseGpu);
+            var draft = createRecognizer(false, Settings.GpuDevice, 2, GpuEnabled);
             await draft.LoadAsync(models.GetPath(DraftModel), cancellationToken);
             return draft;
         }

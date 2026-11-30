@@ -12,30 +12,53 @@ window.awaaz = {
     },
 
     // Tells the app when the cursor enters or leaves a field for Urdu text (marked data-keyboard="ur"),
-    // so it can switch the keyboard to Urdu, or show its own Urdu keyboard.
+    // so it can switch the keyboard to Urdu, and when the user moves on to a field for other text, which
+    // is when Awaaz's own Urdu keys go away. Clicking a button does not hide them: the page would jump
+    // under the mouse, and the click could land on something else.
     watchUrduFields(app) {
         const isUrdu = el => el instanceof Element && el.matches('[data-keyboard="ur"]');
+        const isTextField = el => el instanceof Element &&
+            el.matches('textarea, [contenteditable="true"], input:not([type]), input[type="text"], input[type="search"]');
         let inUrdu = false;
+        let lastUrduField = null;
         const report = urdu => {
             if (urdu === inUrdu) return;
             inUrdu = urdu;
             app.invokeMethodAsync("UrduFieldFocused", urdu);
         };
-        document.addEventListener("focusin", e => report(isUrdu(e.target)));
+        document.addEventListener("focusin", e => {
+            report(isUrdu(e.target));
+            if (isUrdu(e.target)) {
+                lastUrduField = e.target;
+            } else if (isTextField(e.target)) {
+                lastUrduField = null;
+                app.invokeMethodAsync("OtherTextFieldFocused");
+            }
+        });
         // Moving straight to another Urdu field keeps the Urdu keyboard. Leaving Awaaz also counts as leaving.
         document.addEventListener("focusout", e => { if (!isUrdu(e.relatedTarget)) report(false); });
 
-        // On-screen keys write into the field that has the cursor. Acting on mousedown and cancelling it
-        // keeps the cursor in that field, and inserting as typed text keeps undo working.
-        // Buttons marked data-keep-focus (showing and closing the keys) also leave the cursor where it is.
+        // On-screen keys write into the Urdu field last used (the cursor comes back to it if a button was
+        // clicked meanwhile). Acting on mousedown and cancelling it keeps the cursor in that field, and
+        // inserting as typed text keeps undo working. Buttons marked data-keep-focus (showing and closing
+        // the keys) also leave the cursor where it is.
         document.addEventListener("mousedown", e => {
             if (!(e.target instanceof Element)) return;
             if (e.target.closest("[data-keep-focus]")) e.preventDefault();
             const key = e.target.closest(".osk-key");
             if (!key) return;
             e.preventDefault();
+            const field = isUrdu(document.activeElement) ? document.activeElement : lastUrduField;
+            if (!field || !field.isConnected || !isUrdu(field)) return;
+            if (document.activeElement !== field) field.focus();
             if (key.dataset.key === "backspace") document.execCommand("delete");
             else document.execCommand("insertText", false, key.dataset.key);
         });
+    },
+
+    // Keeps the field with the cursor in view when the on-screen keys take part of the window.
+    revealFocused() {
+        const field = document.activeElement;
+        if (field instanceof Element && field !== document.body) field.scrollIntoView({ block: "nearest" });
     },
 };

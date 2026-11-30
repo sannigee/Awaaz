@@ -1,7 +1,8 @@
 # Awaaz · آواز
 
-**Offline Urdu speech-to-text for Windows.** You speak Urdu and Awaaz writes it as you talk. Everything runs on
-your own computer: no internet connection, no cloud service, and your voice never leaves the machine.
+**Offline Urdu speech-to-text for Windows.** You speak Urdu and Awaaz writes it as you talk. Speech recognition runs
+on your own computer: no internet connection, no cloud service, and your voice never leaves the machine. Only
+online translation, which can be switched off, sends text over the internet.
 
 ![Dictation screen](docs/screenshots/dictation.png)
 
@@ -11,7 +12,7 @@ your own computer: no internet connection, no cloud service, and your voice neve
 
 - **Live Urdu dictation.** Text appears about 2 seconds after you speak, on an ordinary laptop CPU.
 - **Fully offline.** Speech recognition runs locally with [Whisper](https://github.com/openai/whisper) models
-  through whisper.cpp. The internet is only used once, to download a model.
+  through whisper.cpp. The internet is only used to download a model, and for online translation.
 - **Picks a model to fit the computer.** Awaaz reads the graphics card memory and RAM and chooses a light,
   CPU-only Urdu model or a larger, more accurate one. In light mode the whole app uses about 330 MB of memory.
 - **Correct automatically while speaking.** Text appears at once from the fast model; a larger Urdu model then
@@ -30,13 +31,16 @@ your own computer: no internet connection, no cloud service, and your voice neve
 - **Urdu keyboard · اردو کی بورڈ.** When the cursor is in one of Awaaz's Urdu fields (the text, *Fix a word*,
   *My words*), the keyboard switches to Urdu by itself, and back when the cursor leaves. If Windows has no Urdu
   keyboard installed, Awaaz shows its own Urdu keys on screen instead. They can be closed, and brought back
-  with the *Urdu keyboard* button at the bottom.
+  with the *Urdu keyboard* button at the bottom. They stay while you click buttons, so the page does not jump.
 - **Choose the microphone.** The Dictation tab shows which microphone Awaaz listens to (the Windows default
   unless you pick another) with a meter that moves when it hears you, so it is easy to tell which one to
-  speak into. The choice is remembered.
-- **Urdu → English translation · انگریزی ترجمہ.** The *Translate* tab turns Urdu text into English, offline,
-  in about a fifth of a second per sentence. Press *English* on the Dictation tab to translate what you said.
-  The translation model (139 MB) is downloaded the first time.
+  speak into, and it warns when a microphone sends nothing at all or keeps cutting out between sounds (noise
+  cancelling), which loses words. The choice is remembered.
+- **Urdu ⇄ English translation · ترجمہ.** The *Translate* tab translates Urdu into English and, with the ⇄ button,
+  English into Urdu. By default it uses Google Translate online, which is far more accurate and also understands
+  Urdu written in English letters ("aap kaise hain"); the text is sent to Google. It can also translate Urdu into
+  English offline, on this computer (the model, 139 MB, is downloaded the first time); without an internet
+  connection Awaaz falls back to that. Press *English* on the Dictation tab to translate what you said.
 - **Other languages.** General Whisper models are available for languages other than Urdu.
 - **Windows installer.** A per-user installer (no admin rights needed) with the .NET runtime and the fast Urdu
   model included, so dictation works straight after installing.
@@ -92,8 +96,10 @@ The two Urdu models are hosted on Hugging Face:
 Both were converted from their Hugging Face checkpoints to ggml and quantized to q8_0 (for the accurate model,
 after merging the LoRA adapter into the base model). The training credit belongs to the original authors.
 
-Translation uses [Helsinki-NLP/opus-mt-ur-en](https://huggingface.co/Helsinki-NLP/opus-mt-ur-en) (OPUS-MT,
-Apache-2.0) in an int8 ONNX export, run with ONNX Runtime. It is good on plain and news-like sentences and gets
+Online translation uses Google Translate through its free web endpoint, which needs no account but is unofficial,
+so Google may limit or change it. Offline translation uses
+[Helsinki-NLP/opus-mt-ur-en](https://huggingface.co/Helsinki-NLP/opus-mt-ur-en) (OPUS-MT, Apache-2.0) in an int8 ONNX
+export, run with ONNX Runtime. It is good on plain and news-like sentences and gets
 some everyday phrases wrong.
 
 ## Tech stack
@@ -104,7 +110,8 @@ some everyday phrases wrong.
 - **Whisper.net** (whisper.cpp) with **Vulkan** GPU support
 - **NAudio** for microphone capture
 - **Python** (PyTorch, whisper.cpp scripts) for model conversion and quantization
-- **ONNX Runtime** and **Microsoft.ML.Tokenizers** (SentencePiece) for translation
+- **Google Translate** for online translation; **ONNX Runtime** and **Microsoft.ML.Tokenizers** (SentencePiece) for
+  offline translation
 - **Inno Setup** for the Windows installer
 
 ## Project structure
@@ -155,8 +162,10 @@ spoken-punctuation words as Whisper actually spells them.
 
 **Later:**
 
-- ~~Urdu → English translation, offline~~ Done with OPUS-MT. Next: a more accurate model (IndicTrans2, MIT,
-  is a candidate), and copying the model files to Awaaz's own Hugging Face repo
+- ~~Urdu → English translation~~ Done: online both ways (Google Translate), offline Urdu → English (OPUS-MT).
+  Next: the official Google Cloud Translation API (with a key) for the released app, since the free endpoint is
+  unofficial; a more accurate offline model that also does English → Urdu (IndicTrans2, MIT, is a candidate); and
+  copying the offline model files to Awaaz's own Hugging Face repo
 - English–Urdu dictionary
 - Android app (.NET MAUI), reusing the existing UI library
 - A signed installer, so Windows SmartScreen does not warn on install

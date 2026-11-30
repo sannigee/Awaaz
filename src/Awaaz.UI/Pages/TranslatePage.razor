@@ -1,4 +1,5 @@
-@* Translate tab: Urdu text in, English out, on this computer. The model is downloaded the first time. *@
+@* Translate tab: Urdu ⇄ English. Online (Google Translate) by default, which is more accurate and works both ways;
+   offline on this computer for Urdu → English, with a model downloaded the first time. *@
 @inject TranslationService Translation
 @inject SpeechService Speech
 @inject IPlatformActions Platform
@@ -6,17 +7,18 @@
 
 <div class="translate">
     <div class="translate-panes">
-        <label class="pane">
-            <span class="field-label">Urdu · اردو</span>
-            <textarea class="transcript nastaliq" dir="rtl" lang="ur" data-keyboard="ur" style="font-size:@(FontSize)px"
-                      placeholder="یہاں اردو لکھیں، یا Dictation میں بول کر ترجمہ کا بٹن دبائیں…"
-                      @bind="_urdu" @bind:event="oninput"></textarea>
-        </label>
-        <label class="pane">
-            <span class="field-label">English</span>
-            <textarea class="transcript" dir="ltr" lang="en" style="font-size:@(FontSize)px"
-                      placeholder="The English translation appears here." @bind="_english" @bind:event="oninput"></textarea>
-        </label>
+        <label class="field-label pane-from" for="translate-source">@LanguageName(FromUrdu)@(FromUrdu && Online ? " (or Roman Urdu)" : "")</label>
+        <textarea id="translate-source" @attributes="TextAttributes(FromUrdu)" style="font-size:@(FontSize)px"
+                  placeholder="@(FromUrdu ? UrduPlaceholder : "Type or paste English here.")"
+                  @bind="_source" @bind:event="oninput" @onkeydown="OnSourceKeyDown"></textarea>
+
+        <button type="button" class="btn icon swap" disabled="@(_running is not null)" @onclick="Swap"
+                title="@($"Swap: translate {LanguageName(!FromUrdu)} to {LanguageName(FromUrdu)}")" aria-label="Swap languages">⇄</button>
+
+        <label class="field-label pane-to" for="translate-target">@LanguageName(!FromUrdu)</label>
+        <textarea id="translate-target" @attributes="TextAttributes(!FromUrdu)" style="font-size:@(FontSize)px"
+                  placeholder="@(FromUrdu ? "The English translation appears here." : "اردو ترجمہ یہاں آئے گا۔")"
+                  @bind="_target" @bind:event="oninput"></textarea>
     </div>
 
     <div class="toolbar">
@@ -26,67 +28,124 @@
         }
         else
         {
-            <button class="btn primary" disabled="@string.IsNullOrWhiteSpace(_urdu)" title="@DownloadNote"
-                    @onclick="TranslateAsync">Translate to English · انگریزی میں ترجمہ</button>
+            <button class="btn primary" disabled="@(string.IsNullOrWhiteSpace(_source) || !CanTranslate)" title="@ButtonNote"
+                    @onclick="TranslateAsync">@(FromUrdu ? "Translate to English · انگریزی میں ترجمہ" : "Translate to Urdu · اردو میں ترجمہ")</button>
         }
-        <button class="btn" disabled="@string.IsNullOrWhiteSpace(_english)" @onclick="CopyAsync">@(_copied ? "Copied" : "Copy English")</button>
-        <button class="btn" disabled="@string.IsNullOrWhiteSpace(_english)" @onclick="SaveAsync">Save…</button>
-        <button class="btn" disabled="@(_running is not null || (string.IsNullOrWhiteSpace(_urdu) && string.IsNullOrWhiteSpace(_english)))"
+        <button class="btn" disabled="@string.IsNullOrWhiteSpace(_target)" @onclick="CopyAsync">@(_copied ? "Copied" : $"Copy {LanguageShortName(!FromUrdu)}")</button>
+        <button class="btn" disabled="@string.IsNullOrWhiteSpace(_target)" @onclick="SaveAsync">Save…</button>
+        <button class="btn" disabled="@(_running is not null || (string.IsNullOrWhiteSpace(_source) && string.IsNullOrWhiteSpace(_target)))"
                 @onclick="Clear">Clear</button>
         @if (_note is not null)
         {
             <span class="muted">@_note</span>
         }
         <span class="spacer"></span>
-        <span class="muted engine">@Translation.Model.DisplayName · offline</span>
+        <select class="engine-pick" aria-label="How to translate" disabled="@(_running is not null)"
+                value="@(Online ? "online" : "offline")" @onchange="OnEngineChanged">
+            <option value="online">Online · @Translation.OnlineName</option>
+            <option value="offline">Offline · on this computer</option>
+        </select>
     </div>
 
     @if (_error is not null)
     {
         <p class="error">@_error</p>
     }
-    <p class="muted small-print">Machine translation, made on this computer without the internet. It can be wrong, so check
-        names, numbers and anything important.@(Translation.IsDownloaded ? "" : $" The first translation downloads the model ({Translation.Model.SizeMb} MB).")</p>
+    else if (!CanTranslate)
+    {
+        <p class="notice">English → Urdu works online only. Choose Online, or swap to translate Urdu → English.</p>
+    }
+    @if (Online)
+    {
+        <p class="muted small-print">Online: the text is sent to @Translation.OnlineName over the internet (speech recognition
+            stays on this computer). Urdu can also be written in English letters, like "aap kaise hain". Machine translation
+            can be wrong, so check names, numbers and anything important. Ctrl+Enter translates.</p>
+    }
+    else
+    {
+        <p class="muted small-print">Offline: translated on this computer without the internet, Urdu → English only, with
+            @Translation.Model.DisplayName. It is less accurate than online and gets some everyday phrases wrong.@(Translation.IsDownloaded ? "" : $" The first translation downloads the model ({Translation.Model.SizeMb} MB).")</p>
+    }
 </div>
 
 @code {
-    private string _urdu = string.Empty, _english = string.Empty;
+    private const string UrduPlaceholder = "یہاں اردو لکھیں، یا Dictation میں بول کر ترجمہ کا بٹن دبائیں…";
+
+    private TranslationDirection _direction = TranslationDirection.UrduToEnglish;
+    private string _source = string.Empty, _target = string.Empty;
     private string? _error, _note;
     private bool _copied;
     private CancellationTokenSource? _running;
     private double? _downloadProgress;
     private int _done, _total;
 
+    private bool FromUrdu => _direction == TranslationDirection.UrduToEnglish;
+
+    private bool Online => Speech.Settings.TranslateOnline;
+
+    private bool CanTranslate => Online || TranslationService.WorksOffline(_direction);
+
     private double FontSize => Math.Round(20 * Speech.Settings.FontScale);
 
-    private string? DownloadNote => Translation.IsDownloaded
-        ? null
-        : $"The first time, the translation model ({Translation.Model.SizeMb} MB) is downloaded; after that it works offline.";
+    private static string LanguageName(bool urdu) => urdu ? "Urdu · اردو" : "English";
+
+    private static string LanguageShortName(bool urdu) => urdu ? "Urdu" : "English";
+
+    // Urdu text is right to left in Nastaliq and gets the Urdu keyboard (data-keyboard, see App.razor).
+    private static Dictionary<string, object> TextAttributes(bool urdu) => urdu
+        ? new() { ["class"] = "transcript nastaliq", ["dir"] = "rtl", ["lang"] = "ur", ["data-keyboard"] = "ur" }
+        : new() { ["class"] = "transcript", ["dir"] = "ltr", ["lang"] = "en" };
+
+    private string? ButtonNote => !Online && !Translation.IsDownloaded
+        ? $"The first time, the translation model ({Translation.Model.SizeMb} MB) is downloaded; after that it works offline."
+        : null;
 
     private string RunningText => _downloadProgress is { } p
         ? $"Downloading the translation model… {(int)(p * 100)}%"
         : _total > 1 ? $"Translating {_done}/{_total}…" : "Translating…";
 
-    /// <summary>Puts dictated text in and translates it (the Dictation tab's translate button).</summary>
+    /// <summary>Puts dictated Urdu in and translates it to English (the Dictation tab's translate button).</summary>
     public void Translate(string urdu)
     {
         if (_running is not null) return;
-        _urdu = urdu.Trim();
-        _english = string.Empty;
+        _direction = TranslationDirection.UrduToEnglish;
+        _source = urdu.Trim();
+        _target = string.Empty;
         _ = TranslateAsync();
+    }
+
+    // The translation becomes the text to translate back, as in other translators.
+    private void Swap()
+    {
+        _direction = _direction.Reversed();
+        (_source, _target) = (_target, _source);
+        _error = _note = null;
+    }
+
+    private void OnEngineChanged(ChangeEventArgs e)
+    {
+        Speech.Settings.TranslateOnline = e.Value?.ToString() != "offline";
+        Speech.SaveSettings();
+        _error = _note = null;
+    }
+
+    private async Task OnSourceKeyDown(KeyboardEventArgs e)
+    {
+        if (e.CtrlKey && e.Key == "Enter") await TranslateAsync();
     }
 
     private async Task TranslateAsync()
     {
-        if (_running is not null || string.IsNullOrWhiteSpace(_urdu)) return;
+        if (_running is not null || string.IsNullOrWhiteSpace(_source) || !CanTranslate) return;
         _running = new CancellationTokenSource();
         var token = _running.Token;
+        bool online = Online;
         _error = _note = null;
         _done = _total = 0;
         StateHasChanged();
         try
         {
-            if (!Translation.IsDownloaded)
+            if (!online && !Translation.IsDownloaded)
             {
                 _downloadProgress = 0;
                 double shown = 0;
@@ -103,14 +162,21 @@
 
             var progress = new Progress<TranslationProgress>(p =>
             {
-                (_done, _total, _english) = (p.Done, p.Total, p.Text);
+                (_done, _total, _target) = (p.Done, p.Total, p.Text);
                 StateHasChanged();
             });
-            _english = await Translation.TranslateAsync(_urdu, progress, token);
+            var result = await Translation.TranslateAsync(_source, _direction, online, progress, token);
+            _target = result.Text;
+            _note = result.Note;
         }
         catch (OperationCanceledException)
         {
             _note = _downloadProgress is null ? "Stopped." : "Download stopped. Press Translate again to continue it.";
+        }
+        catch (OnlineTranslationException ex)
+        {
+            _error = $"Could not translate online: {ex.Message} Check the internet connection and try again" +
+                     (TranslationService.WorksOffline(_direction) ? ", or choose Offline." : ".");
         }
         catch (Exception ex)
         {
@@ -129,13 +195,13 @@
 
     private void Clear()
     {
-        _urdu = _english = string.Empty;
+        _source = _target = string.Empty;
         _error = _note = null;
     }
 
     private async Task CopyAsync()
     {
-        await JS.InvokeVoidAsync("navigator.clipboard.writeText", _english);
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", _target);
         _copied = true;
         StateHasChanged();
         await Task.Delay(1500);
@@ -146,7 +212,8 @@
     {
         try
         {
-            await Platform.SaveTextFileAsync($"awaaz-english-{DateTime.Now:yyyy-MM-dd-HHmm}.txt", _english);
+            string language = FromUrdu ? "english" : "urdu";
+            await Platform.SaveTextFileAsync($"awaaz-{language}-{DateTime.Now:yyyy-MM-dd-HHmm}.txt", _target);
         }
         catch (Exception ex)
         {

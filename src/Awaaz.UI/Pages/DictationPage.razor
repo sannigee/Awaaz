@@ -106,7 +106,7 @@ else
             <button class="btn" disabled="@string.IsNullOrWhiteSpace(_text)" @onclick="SaveAsync">Save…</button>
             @if (language.Code == SpeechLanguage.Urdu.Code)
             {
-                <button class="btn" disabled="@string.IsNullOrWhiteSpace(_text)" title="Translates this text into English, on this computer"
+                <button class="btn" disabled="@string.IsNullOrWhiteSpace(_text)" title="Translates this text into English on the Translate tab"
                         @onclick="() => OnTranslate.InvokeAsync(_text)">English · ترجمہ</button>
             }
             <button class="btn" disabled="@(string.IsNullOrWhiteSpace(_text) || _improving is not null)" @onclick="ClearText">Clear</button>

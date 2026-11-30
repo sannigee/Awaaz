@@ -13,6 +13,42 @@ public interface ITranslator : IDisposable
 /// <summary>Loads a translator from a downloaded model folder, using this many CPU threads.</summary>
 public delegate ITranslator TranslatorFactory(string modelDirectory, int threads);
 
+/// <summary>A translation service on the internet. The text is sent to it.</summary>
+public interface IOnlineTranslator
+{
+    /// <summary>The service's name, shown to the user.</summary>
+    string Name { get; }
+
+    /// <summary>The most text sent in one request.</summary>
+    int MaxCharacters { get; }
+
+    /// <summary>
+    /// Translates text of at most <see cref="MaxCharacters"/> between two language codes ("ur", "en"; the source
+    /// may be <see cref="TranslationService.OnlineDetect"/>), keeping its line breaks. Throws
+    /// <see cref="OnlineTranslationException"/> when the service cannot be used now.
+    /// </summary>
+    Task<string> TranslateAsync(string text, string from, string to, CancellationToken cancellationToken);
+}
+
+/// <summary>The online translation service could not be reached or refused; the message says why, for the user.</summary>
+public sealed class OnlineTranslationException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>Which way text is translated.</summary>
+public enum TranslationDirection
+{
+    UrduToEnglish,
+    EnglishToUrdu,
+}
+
+public static class TranslationDirectionExtensions
+{
+    public static string ToCode(this TranslationDirection direction) =>
+        direction == TranslationDirection.UrduToEnglish ? "en" : "ur";
+
+    public static TranslationDirection Reversed(this TranslationDirection direction) =>
+        direction == TranslationDirection.UrduToEnglish ? TranslationDirection.EnglishToUrdu : TranslationDirection.UrduToEnglish;
+}
+
 /// <summary>One file of a model that is made of several files.</summary>
 public sealed record ModelFile(string Name, string Url, long Bytes);
 
@@ -45,16 +81,23 @@ public sealed record TranslationModel(string Key, string DisplayName, string Dir
         ]);
 }
 
-/// <summary>Progress of a translation: sentences done, sentences in all, and the text translated so far.</summary>
+/// <summary>Progress of a translation: pieces done, pieces in all, and the text translated so far.</summary>
 public sealed record TranslationProgress(int Done, int Total, string Text);
 
+/// <summary>A finished translation, which engine made it, and anything the user should know about it.</summary>
+public sealed record TranslationResult(string Text, bool Online, string? Note = null);
+
 /// <summary>
-/// Urdu to English translation on this device. The model is downloaded on first use, loaded when needed and
-/// unloaded again after a few idle minutes, so the app stays light the rest of the time.
+/// Urdu ⇄ English translation, online (more accurate, both ways) or on this device (Urdu to English only).
+/// The offline model is downloaded on first use, loaded when needed and unloaded again after a few idle
+/// minutes, so the app stays light the rest of the time.
 /// </summary>
-public sealed class TranslationService(ModelStore models, TranslatorFactory createTranslator)
+public sealed class TranslationService(ModelStore models, TranslatorFactory createTranslator, IOnlineTranslator online)
 {
     private static readonly TimeSpan KeepAlive = TimeSpan.FromMinutes(3);
+
+    /// <summary>Source language code that asks the online service to detect the language.</summary>
+    public const string OnlineDetect = "auto";
 
     // Sentences are translated one by one: the model was trained on sentences and gets worse on long passages.
     // Dictated text often has no full stops, so very long stretches are cut at commas, then by word count.
@@ -65,18 +108,154 @@ public sealed class TranslationService(ModelStore models, TranslatorFactory crea
     private ITranslator? _translator;
     private CancellationTokenSource? _unload;
 
+    /// <summary>The offline model (Urdu to English).</summary>
     public TranslationModel Model => TranslationModel.UrduToEnglish;
 
+    /// <summary>The online service's name.</summary>
+    public string OnlineName => online.Name;
+
     public bool IsDownloaded => models.IsDownloaded(Model);
+
+    /// <summary>Whether this direction can be translated on this device, without the internet.</summary>
+    public static bool WorksOffline(TranslationDirection direction) => direction == TranslationDirection.UrduToEnglish;
 
     public Task DownloadAsync(IProgress<double>? progress, CancellationToken cancellationToken) =>
         models.DownloadAsync(Model, progress, cancellationToken);
 
     /// <summary>
-    /// Translates Urdu text into English, sentence by sentence, keeping its line breaks. Runs on a background
-    /// thread; <paramref name="progress"/> gets the text translated so far after each sentence.
+    /// Translates text, keeping its line breaks. Online, it is sent to the online service; when that cannot
+    /// be reached and the offline model is on this device, Urdu is translated offline instead (the result says
+    /// so). <paramref name="progress"/> gets the text translated so far after each piece.
     /// </summary>
-    public Task<string> TranslateAsync(string text, IProgress<TranslationProgress>? progress, CancellationToken cancellationToken) =>
+    public async Task<TranslationResult> TranslateAsync(
+        string text, TranslationDirection direction, bool useOnline,
+        IProgress<TranslationProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (!useOnline)
+        {
+            if (!WorksOffline(direction))
+                throw new InvalidOperationException("English to Urdu works online only.");
+            return new TranslationResult(await TranslateOfflineAsync(text, progress, cancellationToken), Online: false);
+        }
+
+        try
+        {
+            return new TranslationResult(await TranslateOnlineAsync(text, direction, progress, cancellationToken), Online: true);
+        }
+        catch (OnlineTranslationException ex) when (WorksOffline(direction) && IsDownloaded)
+        {
+            string english = await TranslateOfflineAsync(text, progress, cancellationToken);
+            return new TranslationResult(english, Online: false, $"{ex.Message} So it was translated on this computer instead, which is less accurate.");
+        }
+    }
+
+    private async Task<string> TranslateOnlineAsync(
+        string text, TranslationDirection direction, IProgress<TranslationProgress>? progress, CancellationToken cancellationToken)
+    {
+        var pieces = SplitForOnline(text, online.MaxCharacters);
+        int total = pieces.Count(p => !string.IsNullOrWhiteSpace(p.Text)), done = 0;
+        var result = new StringBuilder();
+        foreach (var (piece, before) in pieces)
+        {
+            result.Append(before);
+            if (string.IsNullOrWhiteSpace(piece))
+            {
+                result.Append(piece);
+                continue;
+            }
+            // The service may drop blank lines at the start or end of what it is sent, so they are kept here.
+            string core = piece.Trim('\n');
+            int leading = piece.Length - piece.TrimStart('\n').Length;
+            int trailing = piece.Length - piece.TrimEnd('\n').Length;
+            // The service detects the language it is given, so Urdu written in English letters ("aap kaise
+            // hain") works too, in both directions.
+            string translated = await online.TranslateAsync(core, OnlineDetect, direction.ToCode(), cancellationToken);
+            result.Append('\n', leading).Append(translated.Trim('\n')).Append('\n', trailing);
+            progress?.Report(new TranslationProgress(++done, total, result.ToString()));
+        }
+        return result.ToString();
+    }
+
+    /// <summary>
+    /// Cuts text into pieces of at most <paramref name="maxCharacters"/> for an online service: whole lines
+    /// where they fit, otherwise a long line at sentence ends, then at spaces. Each piece comes with what goes
+    /// before its translation ("" for the first, "\n" for a new line, " " inside a long line).
+    /// </summary>
+    public static List<(string Text, string Before)> SplitForOnline(string text, int maxCharacters)
+    {
+        var pieces = new List<(string Text, string Before)>();
+        var group = new StringBuilder();
+        bool inGroup = false;
+
+        string NextBefore(string separator) => pieces.Count == 0 ? "" : separator;
+
+        void FlushGroup()
+        {
+            if (!inGroup) return;
+            pieces.Add((group.ToString(), NextBefore("\n")));
+            group.Clear();
+            inGroup = false;
+        }
+
+        foreach (string line in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (line.Length > maxCharacters)
+            {
+                FlushGroup();
+                bool firstPart = true;
+                foreach (string part in SplitLongLine(line, maxCharacters))
+                {
+                    pieces.Add((part, NextBefore(firstPart ? "\n" : " ")));
+                    firstPart = false;
+                }
+                continue;
+            }
+            if (inGroup && group.Length + 1 + line.Length > maxCharacters) FlushGroup();
+            if (inGroup) group.Append('\n');
+            group.Append(line);
+            inGroup = true;
+        }
+        FlushGroup();
+        return pieces;
+    }
+
+    private static IEnumerable<string> SplitLongLine(string line, int maxCharacters)
+    {
+        var part = new StringBuilder();
+        foreach (string sentence in Regex.Split(line.Trim(), @"(?<=[۔؟!?.])\s+"))
+        {
+            foreach (string bit in sentence.Length <= maxCharacters ? [sentence] : SplitAtSpaces(sentence, maxCharacters))
+            {
+                if (part.Length > 0 && part.Length + 1 + bit.Length > maxCharacters)
+                {
+                    yield return part.ToString();
+                    part.Clear();
+                }
+                if (part.Length > 0) part.Append(' ');
+                part.Append(bit);
+            }
+        }
+        if (part.Length > 0) yield return part.ToString();
+    }
+
+    private static IEnumerable<string> SplitAtSpaces(string sentence, int maxCharacters)
+    {
+        for (int at = 0; at < sentence.Length;)
+        {
+            int take = Math.Min(maxCharacters, sentence.Length - at);
+            if (at + take < sentence.Length)
+            {
+                int space = sentence.LastIndexOf(' ', at + take - 1, take);
+                if (space > at) take = space - at;
+            }
+            string bit = sentence.Substring(at, take).Trim();
+            if (bit.Length > 0) yield return bit;
+            at += take;
+        }
+    }
+
+    /// <summary>Urdu to English on this device, sentence by sentence, on a background thread.</summary>
+    private Task<string> TranslateOfflineAsync(string text, IProgress<TranslationProgress>? progress, CancellationToken cancellationToken) =>
         Task.Run(async () =>
         {
             var lines = text.Replace("\r\n", "\n").Split('\n').Select(SplitSentences).ToList();

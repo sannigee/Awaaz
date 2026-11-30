@@ -24,6 +24,11 @@
                 <span class="model-text">
                     <strong>@model.DisplayName</strong>
                     <span class="muted">@model.Description</span>
+                    @if (model.SizeMb >= 500 && !Speech.Device.IsStrong)
+                    {
+                        <span class="error small-print">Slow on this computer: the text comes many seconds after you speak.
+                            For dictation, Automatic suits this computer best.</span>
+                    }
                 </span>
                 <span class="model-size">@(downloaded ? "Downloaded" : model.CanDownload ? $"{model.SizeMb} MB, not downloaded" : "Not downloadable yet")</span>
             </label>
@@ -38,10 +43,19 @@
 <div class="card">
     <h2>Performance</h2>
     <label class="switch-row">
-        <input type="checkbox" checked="@Speech.Settings.UseGpu" @onchange="e => Speech.SetGpu(e.Value is true)" />
+        <input type="checkbox" checked="@(Speech.Settings.UseGpu && Speech.Device.GpuHelps)" disabled="@(!Speech.Device.GpuHelps)"
+               @onchange="e => Speech.SetGpu(e.Value is true)" />
         <span>
             <strong>Use the graphics card (GPU)</strong>
-            <span class="muted">Usually much faster. Turn off if the app crashes or writes nothing.</span>
+            @if (Speech.Device.GpuHelps)
+            {
+                <span class="muted">Usually much faster. Turn off if the app crashes or writes nothing.</span>
+            }
+            else
+            {
+                <span class="muted">Not used on this computer: its graphics card (@(Speech.Device.GpuMemoryBytes >> 20) MB) is slower than its
+                    processor for speech, so the processor does the work.</span>
+            }
         </span>
     </label>
     <label class="switch-row">

@@ -19,7 +19,7 @@
             {
                 <button role="tab" class="tab @(tab.Id == _active ? "active" : null)" aria-selected="@(tab.Id == _active)"
                         disabled="@tab.ComingSoon" title="@(tab.ComingSoon ? "Coming soon" : null)"
-                        @onclick="() => _active = tab.Id">
+                        @onclick="() => SelectTab(tab.Id)">
                     @tab.Title
                     @if (tab.ComingSoon)
                     {
@@ -42,11 +42,11 @@
         </section>
     </main>
 
-    @if (_inUrduField && ShowOnScreenKeyboard)
+    @if (_typingUrdu && ShowOnScreenKeyboard)
     {
         <UrduKeyboard WindowsHasUrdu="_windowsHasUrdu" OnClose="() => SetOnScreenKeyboard(false)" />
     }
-    else if (_inUrduField)
+    else if (_typingUrdu)
     {
         <div class="osk-closed">
             <button type="button" class="btn small" tabindex="-1" data-keep-focus title="Show Awaaz's Urdu keys on screen"
@@ -70,18 +70,30 @@
 
     private TranslatePage? _translatePage;
 
+    private void SelectTab(string id)
+    {
+        if (id == _active) return;
+        _active = id;
+        // The Urdu field the keys were for is on the tab being left.
+        _typingUrdu = false;
+    }
+
     // The Dictation tab's translate button: show the Translate tab with the dictated text being translated.
     private void TranslateDictation(string urdu)
     {
-        _active = "translate";
+        SelectTab("translate");
         _translatePage?.Translate(urdu);
     }
 
     // ---- Urdu keyboard: fields for Urdu text are marked data-keyboard="ur" ----
 
     private DotNetObjectReference<App>? _self;
-    private bool _inUrduField;
     private bool _windowsHasUrdu;
+
+    // The last text field the user went to is for Urdu. Awaaz's keys (or the button to show them) stay while
+    // the user clicks buttons, and go when another text field gets the cursor or the tab changes.
+    private bool _typingUrdu;
+    private bool _keysWereShown;
 
     // Awaaz's own keys: by default only when Windows has no Urdu keyboard; after that as the user last chose.
     private bool ShowOnScreenKeyboard => Speech.Settings.UrduOnScreenKeyboard ?? !_windowsHasUrdu;
@@ -94,9 +106,16 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
-        _self = DotNetObjectReference.Create(this);
-        await JS.InvokeVoidAsync("awaaz.watchUrduFields", _self);
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("awaaz.watchUrduFields", _self);
+        }
+
+        // The keys take the lower part of the window: keep the field being typed in visible above them.
+        bool keysShown = _typingUrdu && ShowOnScreenKeyboard;
+        if (keysShown && !_keysWereShown) await JS.InvokeVoidAsync("awaaz.revealFocused");
+        _keysWereShown = keysShown;
     }
 
     /// <summary>The cursor entered (true) or left (false) a field for Urdu text.</summary>
@@ -104,9 +123,19 @@
     public Task UrduFieldFocused(bool focused) => InvokeAsync(() =>
     {
         bool installed = Platform.UseUrduKeyboard(focused);
-        if (focused == _inUrduField && (!focused || installed == _windowsHasUrdu)) return;
-        _inUrduField = focused;
-        if (focused) _windowsHasUrdu = installed;
+        if (!focused) return;
+        if (_typingUrdu && installed == _windowsHasUrdu) return;
+        _typingUrdu = true;
+        _windowsHasUrdu = installed;
+        StateHasChanged();
+    });
+
+    /// <summary>The cursor went to a field for other text (English, numbers...).</summary>
+    [JSInvokable]
+    public Task OtherTextFieldFocused() => InvokeAsync(() =>
+    {
+        if (!_typingUrdu) return;
+        _typingUrdu = false;
         StateHasChanged();
     });
 

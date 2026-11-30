@@ -24,6 +24,12 @@ public sealed class DiagnosticLog(string directory)
         Append($"{Description} language={language}");
     }
 
+    /// <summary>Which microphone the session records from.</summary>
+    public void Microphone(string? name)
+    {
+        if (_sessionDir is not null) Append($"microphone={name ?? "(unknown)"}");
+    }
+
     /// <summary>Everything the microphone delivered, so it can be compared with the text written.</summary>
     public void AddMicrophoneAudio(float[] samples)
     {
@@ -40,7 +46,10 @@ public sealed class DiagnosticLog(string directory)
             _sessionAudio.Clear();
         }
         WriteWav(Path.Combine(_sessionDir, "microphone.wav"), audio);
-        Append($"session ended, microphone audio={audio.Length / (double)IAudioRecorder.SampleRate:F1}s");
+        // Total silence from the microphone itself (muted, or noise cancelling cutting speech) is the usual
+        // reason for missing or garbled text, so it is noted.
+        Append($"session ended, microphone audio={audio.Length / (double)IAudioRecorder.SampleRate:F1}s " +
+               $"silent={MicrophoneCheck.SilentShare(audio) * 100:F0}%");
     }
 
     public void Utterance(int id, float[] samples, string text, TimeSpan transcribeTime, TimeSpan waitedInQueue)
