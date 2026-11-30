@@ -23,6 +23,13 @@ public interface IPlatformActions
 
     /// <summary>Shows a small "listening" note on screen while dictating into another app; null hides it.</summary>
     void ShowTypingStatus(string? status);
+
+    /// <summary>
+    /// Switches the keyboard to Urdu while the cursor is in a field for Urdu text (true), and back to the
+    /// keyboard used before when it leaves (false). Returns false when there is no Urdu keyboard on this
+    /// device, so the app can show its own.
+    /// </summary>
+    bool UseUrduKeyboard(bool urdu);
 }
 
 /// <summary>

@@ -1,5 +1,8 @@
 @* Root component shared by the desktop and (later) mobile hosts. Pages stay mounted so a
    transcript survives switching tabs; inactive ones are only hidden. *@
+@implements IDisposable
+@inject IPlatformActions Platform
+@inject IJSRuntime JS
 
 <div class="shell">
     <header class="topbar">
@@ -34,6 +37,11 @@
             <SettingsPage IsActive="@(_active == "settings")" />
         </section>
     </main>
+
+    @if (_onScreenKeyboard)
+    {
+        <UrduKeyboard />
+    }
 </div>
 
 @code {
@@ -48,4 +56,29 @@
     ];
 
     private string _active = "dictate";
+
+    // ---- Urdu keyboard: fields for Urdu text are marked data-keyboard="ur" ----
+
+    private DotNetObjectReference<App>? _self;
+    private bool _onScreenKeyboard;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _self = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("awaaz.watchUrduFields", _self);
+    }
+
+    /// <summary>The cursor entered (true) or left (false) a field for Urdu text.</summary>
+    [JSInvokable]
+    public Task UrduFieldFocused(bool focused) => InvokeAsync(() =>
+    {
+        bool installed = Platform.UseUrduKeyboard(focused);
+        bool show = focused && !installed;
+        if (show == _onScreenKeyboard) return;
+        _onScreenKeyboard = show;
+        StateHasChanged();
+    });
+
+    public void Dispose() => _self?.Dispose();
 }

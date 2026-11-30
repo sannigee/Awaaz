@@ -27,6 +27,9 @@ your own computer: no internet connection, no cloud service, and your voice neve
   English words) to write ۔ ؟ ، or a line break.
 - **My words · میرے الفاظ.** Teach Awaaz the words it gets wrong, such as names. Select the word, press
   *Fix a word*, type the right spelling, and it is corrected from then on.
+- **Urdu keyboard · اردو کی بورڈ.** When the cursor is in one of Awaaz's Urdu fields (the text, *Fix a word*,
+  *My words*), the keyboard switches to Urdu by itself, and back when the cursor leaves. If Windows has no Urdu
+  keyboard installed, Awaaz shows its own Urdu keys on screen instead.
 - **Other languages.** General Whisper models are available for languages other than Urdu.
 - **Windows installer.** A per-user installer (no admin rights needed) with the .NET runtime and the fast Urdu
   model included, so dictation works straight after installing.

@@ -10,7 +10,7 @@ using Microsoft.Win32;
 
 namespace Awaaz.Desktop;
 
-public sealed class WpfPlatformActions : IPlatformActions
+public sealed class WpfPlatformActions : IPlatformActions, IDisposable
 {
     public Task<string?> SaveTextFileAsync(string suggestedName, string text) =>
         Application.Current.Dispatcher.InvokeAsync(() =>
@@ -158,8 +158,77 @@ public sealed class WpfPlatformActions : IPlatformActions
         _indicator.Show(status);
     });
 
+    // ---- Urdu keyboard ---------------------------------------------------------------------------
+
+    private IntPtr _layoutBefore;   // the keyboard to go back to when the cursor leaves an Urdu field
+
+    public bool UseUrduKeyboard(bool urdu)
+    {
+        IntPtr urduLayout = FindUrduLayout();
+        if (urduLayout == IntPtr.Zero)
+        {
+            _layoutBefore = IntPtr.Zero;
+            return false;
+        }
+
+        // The keyboard is switched for the window with the cursor. Inside Awaaz that is WebView2's window,
+        // which belongs to another process, so the switch is requested with a message, as the Windows
+        // language bar does; Windows then also applies it to other apps unless they keep their own keyboard.
+        IntPtr focus = FocusedWindow();
+        if (focus == IntPtr.Zero) return true;
+        IntPtr current = GetKeyboardLayout(GetWindowThreadProcessId(focus, out _));
+        if (urdu)
+        {
+            if (!IsUrdu(current))
+            {
+                _layoutBefore = current;
+                PostMessage(focus, WmInputLangChangeRequest, IntPtr.Zero, urduLayout);
+            }
+        }
+        else if (_layoutBefore != IntPtr.Zero)
+        {
+            // Only undo Awaaz's own switch: a keyboard the user picked meanwhile stays.
+            if (IsUrdu(current) || current == _layoutBefore)
+                PostMessage(focus, WmInputLangChangeRequest, IntPtr.Zero, _layoutBefore);
+            _layoutBefore = IntPtr.Zero;
+        }
+        return true;
+    }
+
+    /// <summary>Puts the keyboard back if Awaaz closes while the cursor is in an Urdu field.</summary>
+    public void Dispose()
+    {
+        if (_layoutBefore == IntPtr.Zero) return;
+        UseUrduKeyboard(false);
+    }
+
+    // LANGID is the low word of a keyboard layout handle; its low 10 bits are the primary language.
+    private const int LangUrdu = 0x20;
+
+    private static bool IsUrdu(IntPtr layout) => (layout.ToInt64() & 0x3FF) == LangUrdu;
+
+    /// <summary>The first Urdu keyboard the user has installed in Windows (standard or phonetic), or zero.</summary>
+    private static IntPtr FindUrduLayout()
+    {
+        int count = GetKeyboardLayoutList(0, null);
+        var layouts = new IntPtr[count];
+        count = GetKeyboardLayoutList(count, layouts);
+        return layouts.Take(count).FirstOrDefault(IsUrdu);
+    }
+
+    private static IntPtr FocusedWindow()
+    {
+        IntPtr foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero) return IntPtr.Zero;
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        return GetGUIThreadInfo(GetWindowThreadProcessId(foreground, out _), ref info) && info.Focus != IntPtr.Zero
+            ? info.Focus
+            : foreground;
+    }
+
     // ---- Win32 ----------------------------------------------------------------------------------
 
+    private const uint WmInputLangChangeRequest = 0x0050;
     private const uint ModAlt = 0x1, ModControl = 0x2, ModShift = 0x4, ModWin = 0x8, ModNoRepeat = 0x4000;
     private const uint InputKeyboard = 1, KeyEventKeyUp = 0x2, KeyEventUnicode = 0x4;
     private const ushort VkShift = 0x10, VkControl = 0x11, VkMenu = 0x12, VkReturn = 0x0D, VkLWin = 0x5B, VkRWin = 0x5C;
@@ -208,4 +277,25 @@ public sealed class WpfPlatformActions : IPlatformActions
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vk);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public int Size;
+        public uint Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public int CaretLeft, CaretTop, CaretRight, CaretBottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetKeyboardLayout(uint threadId);
+
+    [DllImport("user32.dll")]
+    private static extern int GetKeyboardLayoutList(int count, IntPtr[]? layouts);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 }

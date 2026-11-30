@@ -89,12 +89,12 @@
     <div class="word-fix-form">
         <label class="field">
             <span class="field-label">Awaaz writes</span>
-            <input class="word-input" dir="auto" @bind="_heard" @bind:event="oninput" @onkeydown="OnKeyDown" />
+            <input class="word-input" dir="auto" data-keyboard="@Keyboard" @bind="_heard" @bind:event="oninput" @onkeydown="OnKeyDown" />
         </label>
         <span class="word-arrow" aria-hidden="true">→</span>
         <label class="field">
             <span class="field-label">It should be</span>
-            <input class="word-input" dir="auto" @bind="_correct" @bind:event="oninput" @onkeydown="OnKeyDown" />
+            <input class="word-input" dir="auto" data-keyboard="@Keyboard" @bind="_correct" @bind:event="oninput" @onkeydown="OnKeyDown" />
         </label>
         <button class="btn primary" @onclick="AddFix">Add</button>
     </div>
@@ -184,6 +184,9 @@
 
 @code {
     [Parameter] public bool IsActive { get; set; }
+
+    // "My words" are words of the dictation language; for Urdu the Urdu keyboard comes up (see App.razor).
+    private string? Keyboard => Speech.Settings.LanguageCode == SpeechLanguage.Urdu.Code ? "ur" : null;
 
     private string? _hotkeyProblem;
 

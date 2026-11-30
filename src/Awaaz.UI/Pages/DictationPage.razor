@@ -76,7 +76,7 @@ else
         }
 
         <textarea @ref="_editor" class="transcript @(language.Code == "ur" ? "nastaliq" : null)"
-                  dir="@(language.IsRightToLeft ? "rtl" : "ltr")" lang="@language.Code"
+                  dir="@(language.IsRightToLeft ? "rtl" : "ltr")" lang="@language.Code" data-keyboard="@Keyboard(language)"
                   style="font-size:@(FontSize)px"
                   placeholder="@Placeholder(language)"
                   @bind="_text" @bind:event="oninput"></textarea>
@@ -150,12 +150,12 @@ else
                 <div class="word-fix-form">
                     <label class="field">
                         <span class="field-label">Awaaz wrote</span>
-                        <input class="word-input" dir="auto" @bind="_fixHeard" @bind:event="oninput" />
+                        <input class="word-input" dir="auto" data-keyboard="@Keyboard(language)" @bind="_fixHeard" @bind:event="oninput" />
                     </label>
                     <span class="word-arrow" aria-hidden="true">→</span>
                     <label class="field">
                         <span class="field-label">It should be</span>
-                        <input @ref="_fixInput" class="word-input" dir="auto" @bind="_fixCorrect" @bind:event="oninput"
+                        <input @ref="_fixInput" class="word-input" dir="auto" data-keyboard="@Keyboard(language)" @bind="_fixCorrect" @bind:event="oninput"
                                @onkeydown="OnFixKeyDown" />
                     </label>
                     <button class="btn primary" @onclick="SaveWordFix">Save</button>
@@ -781,16 +781,32 @@ else
         _text = WordFixes.Apply(_text, fix);
         foreach (var piece in _pieces) piece.Text = WordFixes.Apply(piece.Text, fix);
 
-        _fixing = false;
-        _fixError = null;
+        CloseWordFix();
         _fixNote = $"Learned: “{heard}” → “{correct}”.";
     }
 
-    private void CancelWordFix()
+    private void CancelWordFix() => CloseWordFix();
+
+    private void CloseWordFix()
     {
         _fixing = false;
         _fixError = null;
+        // The cursor goes back to the text. The browser does not always report that a field it was in has
+        // closed, so this also tells the Urdu keyboard where the cursor is now.
+        _focusEditor = true;
     }
+
+    private bool _focusEditor;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusEditor) return;
+        _focusEditor = false;
+        await JS.InvokeVoidAsync("awaaz.focus", _editor);
+    }
+
+    /// <summary>Marks a field for Urdu text, so the Urdu keyboard comes up in it (see App.razor).</summary>
+    private static string? Keyboard(SpeechLanguage language) => language.Code == SpeechLanguage.Urdu.Code ? "ur" : null;
 
     private void OnFixKeyDown(KeyboardEventArgs e)
     {

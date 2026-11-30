@@ -1,0 +1,36 @@
+@* Urdu keys on screen, shown while an Urdu field has the cursor and the device has no Urdu keyboard. The keys
+   are handled in app.js (awaaz.watchUrduFields), so the cursor stays in the field while they are pressed. *@
+
+<div class="osk" dir="rtl" lang="ur" role="group" aria-label="Urdu keyboard">
+    @foreach (var row in Rows)
+    {
+        <div class="osk-row">
+            @foreach (string key in row)
+            {
+                // Vowel marks are shown on a dotted circle, as they have no shape of their own.
+                bool mark = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(key[0]) ==
+                            System.Globalization.UnicodeCategory.NonSpacingMark;
+                <button type="button" class="osk-key" tabindex="-1" data-key="@key">@(mark ? "◌" + key : key)</button>
+            }
+        </div>
+    }
+    <div class="osk-row">
+        <button type="button" class="osk-key osk-space" tabindex="-1" data-key=" ">Space</button>
+        <button type="button" class="osk-key osk-wide" tabindex="-1" data-key="backspace" aria-label="Backspace">⌫</button>
+    </div>
+    <p class="osk-note" dir="ltr">Windows has no Urdu keyboard on this computer, so Awaaz shows its own. To type Urdu with
+        your keys, add Urdu in Windows Settings → Time &amp; language → Language &amp; region.</p>
+</div>
+
+@code {
+    // In alphabetical order, which is easiest to find letters in with a mouse.
+    private static readonly string[][] Rows =
+    [
+        ["۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹", "۰"],
+        ["ا", "آ", "ب", "پ", "ت", "ٹ", "ث", "ج", "چ", "ح", "خ"],
+        ["د", "ڈ", "ذ", "ر", "ڑ", "ز", "ژ", "س", "ش", "ص", "ض"],
+        ["ط", "ظ", "ع", "غ", "ف", "ق", "ک", "گ", "ل", "م", "ن"],
+        ["ں", "و", "ہ", "ھ", "ء", "ی", "ے", "ئ", "ۓ", "ؤ", "ۃ"],
+        ["َ", "ِ", "ُ", "ّ", "ٰ", "ً", "،", "۔", "؟", "!"],
+    ];
+}
