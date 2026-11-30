@@ -96,6 +96,7 @@ public sealed class DictationSession(
 
         recorder.SamplesAvailable += OnSamples;
         recorder.Start();
+        diagnostics?.Microphone(recorder.OpenMicrophone);
         SetState(DictationState.Listening);
     }
 

@@ -228,7 +228,7 @@ select {
 
 .transcript {
     flex: 1;
-    min-height: 260px;
+    min-height: 180px;
     width: 100%;
     resize: none;
     padding: 18px 20px;
@@ -323,20 +323,20 @@ select {
     flex: none;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 10px 20px 8px;
+    gap: 4px;
+    padding: 6px 16px 8px;
     background: var(--surface);
     border-top: 1px solid var(--border);
 }
 
-.osk-row { display: flex; gap: 6px; justify-content: center; }
+.osk-row { display: flex; gap: 4px; justify-content: center; }
 
 .osk-key {
     flex: 1;
     min-width: 0;
-    max-width: 56px;
-    height: 40px;
-    font: 20px/1 "Segoe UI", system-ui, sans-serif;
+    max-width: 52px;
+    height: 34px;
+    font: 18px/1 "Segoe UI", system-ui, sans-serif;
     border: 1px solid var(--border);
     border-radius: 8px;
     background: var(--bg);
@@ -346,11 +346,20 @@ select {
 
 .osk-key:hover { border-color: var(--accent); }
 .osk-key:active { background: var(--accent-soft); }
-.osk-space { flex: 6; max-width: 360px; font-size: 14px; }
+.osk-space { flex: 5; max-width: 260px; font-size: 14px; }
 .osk-wide { flex: 2; max-width: 100px; }
-.osk-note { margin: 2px 0 0; font-size: 12px; color: var(--muted); text-align: center; }
-.osk-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.osk-title { font-size: 13px; color: var(--muted); }
+.osk-head { display: flex; align-items: center; gap: 12px; }
+.osk-title { flex: none; font-size: 13px; color: var(--muted); }
+.osk-head .btn { margin-inline-start: auto; }
+.osk-note {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 .osk-closed {
     flex: none;
     display: flex;
@@ -360,12 +369,34 @@ select {
     border-top: 1px solid var(--border);
 }
 
-/* Translate */
+/* Translate. When the window is short (e.g. with the Urdu keys open) the panes keep their size and the page
+   scrolls, rather than squeezing the text boxes under the buttons. */
 .translate { display: flex; flex-direction: column; gap: 14px; height: 100%; }
-.translate-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.pane { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
-.pane .transcript { min-height: 200px; }
+
+.translate-panes {
+    flex: 1 0 auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(160px, 1fr);
+    grid-template-areas:
+        "from . to"
+        "source swap target";
+    gap: 4px 10px;
+}
+
+.pane-from { grid-area: from; }
+.pane-to { grid-area: to; }
+#translate-source { grid-area: source; }
+#translate-target { grid-area: target; }
+.translate-panes .transcript { min-height: 160px; height: 100%; }
+.swap { grid-area: swap; align-self: center; font-size: 18px; }
+.engine-pick { padding: 6px 8px; font-size: 14px; }
 
 @media (max-width: 760px) {
-    .translate-panes { grid-template-columns: 1fr; }
+    .translate-panes {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(140px, auto) auto auto minmax(140px, auto);
+        grid-template-areas: "from" "source" "swap" "to" "target";
+    }
+    .swap { justify-self: center; }
 }

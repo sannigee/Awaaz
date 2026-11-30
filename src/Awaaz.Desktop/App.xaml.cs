@@ -39,6 +39,7 @@ public partial class App : Application
         services.AddSingleton(WindowsDeviceInfo.Read());
         services.AddSingleton<SpeechService>();
         services.AddSingleton<TranslatorFactory>((directory, threads) => new MarianTranslator(directory, threads));
+        services.AddSingleton<IOnlineTranslator>(new GoogleTranslator(new HttpClient()));
         services.AddSingleton<TranslationService>();
 
         _services = services.BuildServiceProvider();

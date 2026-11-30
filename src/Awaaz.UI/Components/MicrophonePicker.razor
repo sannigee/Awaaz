@@ -23,6 +23,14 @@
             <span class="level-fill" style="width:@((_level * 100).ToString("F0", System.Globalization.CultureInfo.InvariantCulture))%"></span>
         </span>
     }
+    @if (_sound == MicrophoneSound.Silent)
+    {
+        <span class="error mic-problem">Hears nothing: muted or switched off? Speak to test it, or choose another.</span>
+    }
+    else if (_sound == MicrophoneSound.CutsOut)
+    {
+        <span class="error mic-problem">Cuts out between sounds (noise cancelling), so words are lost. Choose another.</span>
+    }
     @if (_problem is not null)
     {
         <span class="error mic-problem">@_problem</span>
@@ -33,13 +41,17 @@
     /// <summary>The tab is showing; the meter only runs then.</summary>
     [Parameter] public bool IsActive { get; set; }
 
-    /// <summary>A recording is on; it keeps its microphone, and the dictation meter shows the level.</summary>
+    /// <summary>
+    /// A recording is on; it keeps its microphone, and the dictation meter shows the level. A microphone that sends
+    /// nothing or cuts out is still pointed out.
+    /// </summary>
     [Parameter] public bool Disabled { get; set; }
 
     private IReadOnlyList<Microphone> _microphones = [];
     private string? _problem;
     private bool _open;
     private float _level;
+    private MicrophoneSound _sound;
     private CancellationTokenSource? _meter;
 
     private Microphone? Default => _microphones.FirstOrDefault(m => m.IsDefault);
@@ -93,9 +105,11 @@
             {
                 bool open = Speech.IsMicrophoneOpen;
                 float level = open ? Speech.MicrophoneLevel : 0;
-                if (open == _open && Math.Abs(level - _level) < 0.02f) continue;
+                var sound = Speech.MicrophoneSound;
+                if (open == _open && sound == _sound && Math.Abs(level - _level) < 0.02f) continue;
                 _open = open;
                 _level = level;
+                _sound = sound;
                 StateHasChanged();
             }
         }

@@ -11,5 +11,11 @@ public sealed record DeviceInfo(long SystemMemoryBytes, long GpuMemoryBytes)
     // graphics card and enough memory.
     public bool IsStrong => GpuMemoryBytes >= 6 * GiB && SystemMemoryBytes >= 12 * GiB;
 
+    // Measured on built-in Intel UHD 630 graphics (1 GB, through Vulkan): Urdu accurate took 16-29 s for 2.5 s of
+    // speech, against 8.5 s on the computer's 8-core processor. Graphics with little memory of their own are
+    // slower than the processor, so they are not used; when the memory is not known, the setting decides.
+    /// <summary>Whether the graphics card is likely faster than the processor for speech recognition.</summary>
+    public bool GpuHelps => GpuMemoryBytes == 0 || GpuMemoryBytes >= 2 * GiB;
+
     public static DeviceInfo Unknown { get; } = new(0, 0);
 }

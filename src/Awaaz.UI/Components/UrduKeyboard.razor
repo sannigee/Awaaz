@@ -1,34 +1,47 @@
-@* Urdu keys on screen, shown while an Urdu field has the cursor: by itself when the device has no Urdu keyboard,
+@* Urdu keys on screen, shown while an Urdu field is being typed in: by itself when the device has no Urdu keyboard,
    otherwise when the user asks for it. The keys are handled in app.js (awaaz.watchUrduFields), so the cursor stays
-   in the field while they are pressed; data-keep-focus does the same for the close button. *@
+   in the field while they are pressed; data-keep-focus does the same for the close button. Kept low, so the page
+   above keeps room for the text. *@
 
 <div class="osk" dir="rtl" lang="ur" role="group" aria-label="Urdu keyboard">
     <div class="osk-head" dir="ltr">
         <span class="osk-title">Urdu keyboard · <span lang="ur">اردو کی بورڈ</span></span>
+        @if (!WindowsHasUrdu)
+        {
+            <span class="osk-note" title="@WindowsNote">@WindowsNote</span>
+        }
         <button type="button" class="btn small" tabindex="-1" data-keep-focus title="Hide the Urdu keyboard"
                 @onclick="OnClose">Close ✕</button>
     </div>
-    @foreach (var row in Rows)
+    @* Right to left: backspace comes first, so it sits at the top right as on a keyboard. *@
+    <div class="osk-row">
+        <button type="button" class="osk-key osk-wide" tabindex="-1" data-key="backspace" aria-label="Backspace">⌫</button>
+        @foreach (string key in Digits)
+        {
+            <button type="button" class="osk-key" tabindex="-1" data-key="@key">@key</button>
+        }
+    </div>
+    @foreach (var row in Letters)
     {
         <div class="osk-row">
             @foreach (string key in row)
             {
-                // Vowel marks are shown on a dotted circle, as they have no shape of their own.
-                bool mark = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(key[0]) ==
-                            System.Globalization.UnicodeCategory.NonSpacingMark;
-                <button type="button" class="osk-key" tabindex="-1" data-key="@key">@(mark ? "◌" + key : key)</button>
+                <button type="button" class="osk-key" tabindex="-1" data-key="@key">@key</button>
             }
         </div>
     }
     <div class="osk-row">
+        @foreach (string key in Marks)
+        {
+            // Vowel marks are shown on a dotted circle, as they have no shape of their own.
+            <button type="button" class="osk-key" tabindex="-1" data-key="@key">◌@key</button>
+        }
         <button type="button" class="osk-key osk-space" tabindex="-1" data-key=" ">Space</button>
-        <button type="button" class="osk-key osk-wide" tabindex="-1" data-key="backspace" aria-label="Backspace">⌫</button>
+        @foreach (string key in Punctuation)
+        {
+            <button type="button" class="osk-key" tabindex="-1" data-key="@key">@key</button>
+        }
     </div>
-    @if (!WindowsHasUrdu)
-    {
-        <p class="osk-note" dir="ltr">Windows has no Urdu keyboard on this computer, so Awaaz shows its own. To type Urdu with
-            your keys, add Urdu in Windows Settings → Time &amp; language → Language &amp; region.</p>
-    }
 </div>
 
 @code {
@@ -37,14 +50,21 @@
 
     [Parameter] public EventCallback OnClose { get; set; }
 
+    private const string WindowsNote = "Windows has no Urdu keyboard here, so Awaaz shows its own. To type Urdu with your " +
+                                       "keys, add Urdu in Windows Settings → Time & language → Language & region.";
+
+    private static readonly string[] Digits = ["۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹", "۰"];
+
     // In alphabetical order, which is easiest to find letters in with a mouse.
-    private static readonly string[][] Rows =
+    private static readonly string[][] Letters =
     [
-        ["۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹", "۰"],
         ["ا", "آ", "ب", "پ", "ت", "ٹ", "ث", "ج", "چ", "ح", "خ"],
         ["د", "ڈ", "ذ", "ر", "ڑ", "ز", "ژ", "س", "ش", "ص", "ض"],
         ["ط", "ظ", "ع", "غ", "ف", "ق", "ک", "گ", "ل", "م", "ن"],
         ["ں", "و", "ہ", "ھ", "ء", "ی", "ے", "ئ", "ۓ", "ؤ", "ۃ"],
-        ["َ", "ِ", "ُ", "ّ", "ٰ", "ً", "،", "۔", "؟", "!"],
     ];
+
+    private static readonly string[] Marks = ["َ", "ِ", "ُ", "ّ", "ٰ", "ً"];
+
+    private static readonly string[] Punctuation = ["،", "۔", "؟", "!"];
 }

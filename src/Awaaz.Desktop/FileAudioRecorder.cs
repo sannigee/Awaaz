@@ -33,6 +33,10 @@ public sealed class FileAudioRecorder(string path) : IAudioRecorder
 
     public float Level => 0;
 
+    public MicrophoneSound Sound => MicrophoneSound.Unknown;
+
+    public string? OpenMicrophone => IsRecording ? GetMicrophones()[0].Name : null;
+
     public void Start()
     {
         var samples = Read(path);

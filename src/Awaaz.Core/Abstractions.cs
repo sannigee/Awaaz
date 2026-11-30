@@ -40,6 +40,12 @@ public interface IAudioRecorder : IDisposable
     /// recording, so the user can check which microphone hears them.
     /// </summary>
     float Level { get; }
+
+    /// <summary>Whether the open microphone sends sound, nothing, or cuts out (see <see cref="MicrophoneCheck"/>).</summary>
+    MicrophoneSound Sound { get; }
+
+    /// <summary>The name of the microphone open now, or null when none is.</summary>
+    string? OpenMicrophone { get; }
 }
 
 /// <summary>A microphone the user can choose; <paramref name="IsDefault"/> marks the one the device uses by default.</summary>
