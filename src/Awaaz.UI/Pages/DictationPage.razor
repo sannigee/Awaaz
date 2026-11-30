@@ -203,6 +203,10 @@ else
     // cut at an utterance boundary are heard whole and each sentence has its neighbours as context.
     private const int MaxImproveSamples = IAudioRecorder.SampleRate * 28;
 
+    // Whisper always reads at least about 9 s of audio (shorter clips are padded; see MinAudioContext in
+    // WhisperSpeechRecognizer), so a passage up to this length costs about as much as one short sentence.
+    private const int MaxContextPassageSamples = IAudioRecorder.SampleRate * 8;
+
     private sealed class Piece(int take, float[] samples, string language, string text)
     {
         public int Take { get; } = take;
@@ -215,7 +219,12 @@ else
         public int Start { get; set; }
     }
 
-    // ---- Auto-correct: each finished sentence is read again by the accurate model in the background ----
+    // ---- Auto-correct: finished sentences are read again by the accurate model in the background ----
+    //
+    // A sentence read on its own can lose a word where it was cut from the next one. So, as "Further
+    // accurate" does, sentences are read together: all those waiting for the model form one passage, and a
+    // short passage also takes the sentence before it along while that costs almost nothing. The passage's
+    // new text then replaces those sentences in the text box.
 
     private readonly System.Threading.Channels.Channel<(Piece Piece, bool Type)> _autoQueue =
         System.Threading.Channels.Channel.CreateUnbounded<(Piece, bool)>();
@@ -227,27 +236,42 @@ else
     private async Task AutoCorrectLoopAsync()
     {
         var token = _autoStop.Token;
+        var queue = _autoQueue.Reader;
         try
         {
-            await foreach (var (piece, type) in _autoQueue.Reader.ReadAllAsync(token))
+            while (await queue.WaitToReadAsync(token))
             {
                 // The "Further accurate" button uses the same model; one at a time.
                 while (_improving is not null) await Task.Delay(200, token);
-                string better = piece.Text;
-                try
+
+                List<Piece> sentences = [], passage = [];
+                bool type = false, read = false;
+                await InvokeAsync(() =>
                 {
-                    await Task.Run(() => Speech.ImproveAsync([(piece.Samples, piece.Language)],
-                        (_, text) => { better = text; return Task.CompletedTask; }, token), token);
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    (sentences, type) = TakeWaitingSentences(queue);
+                    // Sentences typed into another app are already there and cannot be rewritten, so none are re-read.
+                    passage = type ? sentences : [.. SentencesBefore(sentences), .. sentences];
+                    read = type || passage.All(_pieces.Contains);
+                });
+                string? better = null;
+                if (read)
                 {
-                    return;
+                    try
+                    {
+                        var audio = Concat(passage.Select(p => p.Samples));
+                        await Task.Run(() => Speech.ImproveAsync([(audio, passage[0].Language)],
+                            (_, text) => { better = text; return Task.CompletedTask; }, token), token);
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+                    catch (Exception)
+                    {
+                        // The fast text stays; the button can still correct it later.
+                    }
                 }
-                catch (Exception)
-                {
-                    // The fast text stays; the button can still correct it later.
-                }
-                await InvokeAsync(async () => await ApplyAutoCorrectionAsync(piece, type, better));
+                await InvokeAsync(async () => await ApplyAutoCorrectionAsync(passage, sentences.Count, type, better));
             }
         }
         catch (OperationCanceledException)
@@ -255,24 +279,90 @@ else
         }
     }
 
-    private async Task ApplyAutoCorrectionAsync(Piece piece, bool type, string better)
+    /// <summary>
+    /// Takes the sentences waiting for auto-correct that follow each other in the text box and in one
+    /// recording, up to a passage's length. A sentence cleared from the text box is taken on its own.
+    /// </summary>
+    private (List<Piece> Sentences, bool Type) TakeWaitingSentences(System.Threading.Channels.ChannelReader<(Piece Piece, bool Type)> queue)
     {
-        _autoPending--;
-        if (better.Length > 0 && better != piece.Text && _pieces.Contains(piece))
+        var sentences = new List<Piece>();
+        bool type = false;
+        int length = 0;
+        while (queue.TryPeek(out var next))
         {
-            // Earlier corrections may have moved the sentence a little; if the user edited it, it is not found
-            // and their version stays.
-            int at = _text.IndexOf(piece.Text, Math.Clamp(piece.Start - 300, 0, _text.Length), StringComparison.Ordinal);
-            if (at < 0) at = _text.LastIndexOf(piece.Text, StringComparison.Ordinal);
-            if (at >= 0)
+            if (sentences.Count > 0 &&
+                (!Follows(next.Piece, sentences[^1]) || length + next.Piece.Samples.Length > MaxImproveSamples))
+                break;
+            queue.TryRead(out _);
+            sentences.Add(next.Piece);
+            type = next.Type;
+            length += next.Piece.Samples.Length;
+        }
+        return (sentences, type);
+    }
+
+    private bool Follows(Piece piece, Piece previous)
+    {
+        int at = _pieces.IndexOf(piece);
+        return piece.Take == previous.Take && at > 0 && _pieces[at - 1] == previous;
+    }
+
+    /// <summary>
+    /// The sentence just before <paramref name="sentences"/> in the same recording, to be read again with
+    /// them, if the passage stays short enough to cost almost nothing more; otherwise none. When that sentence
+    /// was corrected together with earlier ones, the first of them holds their text, so all are returned.
+    /// </summary>
+    private List<Piece> SentencesBefore(List<Piece> sentences)
+    {
+        var before = new List<Piece>();
+        int length = sentences.Sum(p => p.Samples.Length);
+        for (int i = _pieces.IndexOf(sentences[0]) - 1; i >= 0; i--)
+        {
+            var piece = _pieces[i];
+            length += piece.Samples.Length;
+            if (piece.Take != sentences[0].Take || length > MaxContextPassageSamples) return [];
+            before.Insert(0, piece);
+            if (piece.Text.Length > 0)
             {
-                _text = string.Concat(_text.AsSpan(0, at), better, _text.AsSpan(at + piece.Text.Length));
-                piece.Text = better;
-                piece.Start = at;
+                // If the user has edited it, it is left alone, so the new sentences can still be corrected.
+                string passage = JoinTexts(before.Concat(sentences).Select(p => p.Text));
+                return FindInText(passage, before[0].Start) >= 0 ? before : [];
             }
         }
-        if (type && better.Length > 0) await TypeAsync(better);
+        return [];
+    }
+
+    /// <param name="passage">The sentences that were read again, in order.</param>
+    /// <param name="queued">How many of them were waiting for auto-correct (the others were read along as context).</param>
+    /// <param name="better">The passage's new text, or null if it could not be read again.</param>
+    private async Task ApplyAutoCorrectionAsync(List<Piece> passage, int queued, bool type, string? better)
+    {
+        _autoPending -= queued;
+        string old = JoinTexts(passage.Select(p => p.Text));
+        if (better is { Length: > 0 } && better != old && passage.All(_pieces.Contains))
+        {
+            // Earlier corrections may have moved the passage a little; if the user edited it, it is not found
+            // and their version stays.
+            int at = FindInText(old, passage[0].Start);
+            if (at >= 0)
+            {
+                _text = string.Concat(_text.AsSpan(0, at), better, _text.AsSpan(at + old.Length));
+                passage[0].Text = better;
+                passage[0].Start = at;
+                foreach (var piece in passage.Skip(1)) piece.Text = string.Empty;
+            }
+        }
+        // When typing, the passage is only the new sentences (see AutoCorrectLoopAsync).
+        string typed = better ?? old;
+        if (type && typed.Length > 0) await TypeAsync(typed);
         StateHasChanged();
+    }
+
+    /// <summary>Where a passage is in the text box, looking near where it was written first; -1 if not found.</summary>
+    private int FindInText(string passage, int near)
+    {
+        int at = _text.IndexOf(passage, Math.Clamp(near - 300, 0, _text.Length), StringComparison.Ordinal);
+        return at >= 0 ? at : _text.LastIndexOf(passage, StringComparison.Ordinal);
     }
 
     /// <summary>Types a sentence into the app that has the cursor, with a space before it when needed.</summary>

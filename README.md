@@ -15,7 +15,8 @@ your own computer: no internet connection, no cloud service, and your voice neve
 - **Picks a model to fit the computer.** Awaaz reads the graphics card memory and RAM and chooses a light,
   CPU-only Urdu model or a larger, more accurate one. In light mode the whole app uses about 330 MB of memory.
 - **Correct automatically while speaking.** Text appears at once from the fast model; a larger Urdu model then
-  reads each finished sentence again in the background and corrects it in place a few seconds later.
+  reads finished sentences again in the background, together with their neighbours, and corrects them in place
+  a few seconds later.
 - **Further accurate Urdu · مزید درست اردو.** After dictating, one click re-reads the whole recording in
   passages of up to 28 seconds with the larger model, which gives it the most context. Sentences you already
   edited are left alone. The large model is downloaded on first use, loaded only when needed and unloaded
@@ -46,8 +47,8 @@ Urdu model; the accurate model (874 MB) is downloaded the first time you press *
 ```
 Microphone ──► pause detection ──► Whisper (fast Urdu model, CPU) ──► text on screen at once
                                          │
-                                         └──► each sentence's audio ──► Whisper (accurate Urdu model, GPU if any)
-                                                                          ──► sentence corrected in place
+                                         └──► finished sentences' audio ──► Whisper (accurate Urdu model, GPU if any)
+                                                                              ──► sentences corrected in place
 
 "Further accurate" ──► recorded audio, ≤28 s groups ──► Whisper (accurate Urdu model) ──► corrected text
 ```
@@ -57,6 +58,10 @@ Microphone ──► pause detection ──► Whisper (fast Urdu model, CPU) �
 - The recorded audio of each utterance is kept in memory, so "Further accurate" can read it again with a larger
   model. Consecutive utterances are re-read together, up to 28 seconds per group: Whisper reads at most
   30 seconds at once, and reading neighbouring sentences together stops words being lost at the cuts.
+- Live corrections read sentences together too: all sentences waiting for the accurate model are read as one
+  passage, and a short sentence also takes the one before it along, which costs almost nothing because Whisper
+  reads at least about 9 seconds of audio at a time anyway. In *Type in any app* only new sentences are read,
+  since the earlier ones are already typed.
 - Corrections from *My words* and spoken punctuation are applied to both the live text and the corrected text.
 - *Type in any app* registers a system-wide shortcut and sends the text as Unicode keyboard input, so Urdu
   arrives correctly whatever keyboard layout is active.
@@ -124,8 +129,9 @@ of seconds after the speech. Next steps:
 
 - Benchmark the other public Urdu Whisper models (small and turbo fine-tunes) on the FLEURS Urdu test set for
   both accuracy and speed, and switch to the best fast model and the best accurate model.
-- Give the live corrections more context: re-read neighbouring sentences together, as *Further accurate* does,
-  so words are not lost where one sentence ends and the next begins.
+- ~~Give the live corrections more context: re-read neighbouring sentences together, as *Further accurate*
+  does, so words are not lost where one sentence ends and the next begins.~~ Done; still to be measured on a
+  laptop running on battery.
 - Try lighter quantization (q5/q4) of the accurate model, so it runs faster and uses less memory.
 
 **Testing before the 1.2.0 release is final:** *Type in any app* in Notepad, WhatsApp and Word, and the
