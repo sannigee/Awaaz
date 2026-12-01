@@ -81,13 +81,33 @@ public sealed class WhisperSpeechRecognizer(bool useGpu, int gpuDevice, int thre
         }
     }
 
-    public async IAsyncEnumerable<string> TranscribeAsync(
-        float[] samples, string languageCode, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<string> TranscribeAsync(
+        float[] samples, string languageCode, CancellationToken cancellationToken = default) =>
+        TranscribeAsync(samples, languageCode, AudioContextFor(samples.Length), cancellationToken);
+
+    // A window shrunk to the clip often made Whisper stop early on sentences read together (a 6.8 s passage
+    // of three sentences came out as two words), and it read FLEURS Urdu less accurately: Urdu accurate light
+    // got 15.9% of words wrong with it, 14.7% with twice the length, 13.8% with the whole 30 s window, which
+    // took 2.5x as long. Passages get 1.5x their length (no words lost in testing); "most accurate" gets the
+    // whole window.
+    private const double PassageWindowScale = 1.5;
+    private const int MinPassageAudioContext = 768;
+
+    public IAsyncEnumerable<string> TranscribePassageAsync(
+        float[] samples, string languageCode, bool mostAccurate, CancellationToken cancellationToken = default)
+    {
+        int frames = (int)Math.Ceiling((double)samples.Length / IAudioRecorder.SampleRate * FramesPerSecond * PassageWindowScale);
+        int audioContext = mostAccurate ? MaxAudioContext
+            : Math.Clamp((frames + AudioContextBucket - 1) / AudioContextBucket * AudioContextBucket, MinPassageAudioContext, MaxAudioContext);
+        return TranscribeAsync(samples, languageCode, audioContext, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<string> TranscribeAsync(
+        float[] samples, string languageCode, int audioContext, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await _lock.WaitAsync(cancellationToken);
         try
         {
-            int audioContext = AudioContextFor(samples.Length);
             if (!RetryLatin || !NonLatinLanguages.Contains(languageCode))
             {
                 await foreach (string text in ReadAsync(languageCode, audioContext, noLatin: false, samples, cancellationToken))
