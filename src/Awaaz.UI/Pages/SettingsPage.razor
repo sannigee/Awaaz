@@ -24,7 +24,8 @@
                 <span class="model-text">
                     <strong>@model.DisplayName</strong>
                     <span class="muted">@model.Description</span>
-                    @if (model.SizeMb >= 400 && !Speech.Device.IsStrong)
+                    @* The accurate Urdu models only correct on such a computer; Urdu fast writes (see SpeechService.WriterModel). *@
+                    @if (model.SizeMb >= 400 && !Speech.Device.IsStrong && !model.IsUrduAccurate)
                     {
                         <span class="error small-print">Slow on this computer: the text comes many seconds after you speak.
                             For dictation, Automatic suits this computer best.</span>
@@ -92,8 +93,16 @@
         <input type="checkbox" checked="@Speech.Settings.LiveDraft" @onchange="e => SetLiveDraft(e.Value is true)" />
         <span>
             <strong>Live preview while speaking</strong>
-            <span class="muted">A small, fast model shows a rough draft as you talk; the accurate model then corrects it.
-                Uses @Speech.DraftModel.DisplayName.</span>
+            @if (Speech.WriterModel.KeepsUp)
+            {
+                <span class="muted">Shows the sentence you are saying while you talk, written properly as soon as you pause.
+                    @Speech.WriterModel.DisplayName does this when it has nothing else to write.</span>
+            }
+            else
+            {
+                <span class="muted">A small, fast model shows a rough draft as you talk; the accurate model then corrects it.
+                    Uses @Speech.DraftModel.DisplayName.</span>
+            }
         </span>
     </label>
     <label class="switch-row">

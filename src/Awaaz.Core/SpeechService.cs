@@ -49,11 +49,13 @@ public sealed class SpeechService(
     public const string AutoModelKey = "auto";
 
     /// <summary>
-    /// The fast model that writes the live preview while the user is still talking: the Urdu-trained
-    /// one when the selected model is Urdu-only and it is installed, otherwise the generic base model.
+    /// The fast model that writes the live preview while the user is still talking: the writing model itself
+    /// when it keeps up with speech, otherwise the Urdu-trained fast one when the writing model is Urdu-only
+    /// and that one is installed, otherwise the generic base model.
     /// </summary>
     public SpeechModel DraftModel =>
-        SelectedModel.UrduOnly && models.IsDownloaded(SpeechModel.UrduFast) ? SpeechModel.UrduFast : SpeechModel.Base;
+        WriterModel.KeepsUp ? WriterModel
+        : WriterModel.UrduOnly && models.IsDownloaded(SpeechModel.UrduFast) ? SpeechModel.UrduFast : SpeechModel.Base;
 
     private readonly DiagnosticLog _diagnostics = new(paths.Diagnostics);
     private ISpeechRecognizer? _final;
@@ -67,6 +69,17 @@ public sealed class SpeechService(
     public bool IsAutomatic => Settings.ModelKey == AutoModelKey;
 
     public SpeechModel SelectedModel => IsAutomatic ? RecommendedModel : SpeechModel.FromKey(Settings.ModelKey);
+
+    /// <summary>
+    /// The model that writes the text as the user speaks. Without a strong graphics card the accurate Urdu
+    /// models read slower than speech (each phrase appeared about 4 s after it was spoken, uncorrected), so
+    /// there Urdu fast writes and the chosen accurate model corrects each sentence, together with the ones
+    /// before it, a few seconds later.
+    /// </summary>
+    public SpeechModel WriterModel =>
+        SelectedModel.IsUrduAccurate && !device.IsStrong && models.IsDownloaded(SpeechModel.UrduFast)
+            ? SpeechModel.UrduFast
+            : SelectedModel;
 
     /// <summary>
     /// The light model on ordinary computers (runs on the CPU, faster than speech, about 300 MB of RAM);
@@ -107,17 +120,21 @@ public sealed class SpeechService(
     /// <summary>Why the live preview is unavailable, if it is enabled but could not be prepared.</summary>
     public string? DraftProblem { get; private set; }
 
-    // A model that keeps up with speech writes the real text live, so a rough draft would only add noise.
-    private bool UseDraft => Settings.LiveDraft && !SelectedModel.KeepsUp;
+    // A slower model gets a second, fast one that writes a draft while the user talks.
+    private bool UseDraft => Settings.LiveDraft && !WriterModel.KeepsUp;
+
+    // A model that keeps up with speech shows the sentence being spoken itself, at moments when it has no
+    // finished sentence to write, so words appear while the user talks without a second model in memory.
+    private bool PreviewWithWriter => Settings.LiveDraft && WriterModel.KeepsUp;
 
     // Models that keep up with speech run on the CPU: that works on any computer, needs no graphics
     // driver, and in testing Urdu fast was already 2x faster than speech there.
-    private bool UseGpu => GpuEnabled && !SelectedModel.KeepsUp;
+    private bool UseGpu => GpuEnabled && !WriterModel.KeepsUp;
 
     // The graphics card is used when allowed and when it is faster than the processor (see DeviceInfo.GpuHelps).
     private bool GpuEnabled => Settings.UseGpu && device.GpuHelps;
 
-    private string LoadKey => $"{SelectedModel.Key}|{UseDraft}|{DraftModel.Key}";
+    private string LoadKey => $"{WriterModel.Key}|{UseDraft}|{PreviewWithWriter}|{DraftModel.Key}";
 
     public void SaveSettings() => Settings.Save(paths.Settings);
 
@@ -163,10 +180,10 @@ public sealed class SpeechService(
         RestartRequired = _final is not null;
     }
 
-    /// <summary>Loads the selected model (if downloaded) and the draft model, replacing previously loaded ones.</summary>
+    /// <summary>Loads the model that writes (if downloaded) and the draft model, replacing previously loaded ones.</summary>
     public async Task LoadSelectedModelAsync(CancellationToken cancellationToken = default)
     {
-        if (_loadedKey == LoadKey || !models.IsDownloaded(SelectedModel)) return;
+        if (_loadedKey == LoadKey || !models.IsDownloaded(WriterModel)) return;
 
         if (Session is not null) await Session.CancelAsync();
         if (_final is not null) await _final.DisposeAsync();
@@ -177,16 +194,21 @@ public sealed class SpeechService(
         // Leave a couple of cores for the draft model so the preview keeps up.
         int cores = Math.Max(1, Environment.ProcessorCount / 2);
         _final = createRecognizer(UseGpu, Settings.GpuDevice, UseDraft ? Math.Max(1, cores - 1) : cores, GpuEnabled);
-        await _final.LoadAsync(models.GetPath(SelectedModel), cancellationToken);
+        await _final.LoadAsync(models.GetPath(WriterModel), cancellationToken);
 
         if (UseDraft)
             _draft = await TryLoadDraftAsync(cancellationToken);
+        // Shared with the writer, so it is not disposed separately (_draft stays null).
+        var preview = _draft ?? (PreviewWithWriter ? _final : null);
 
         _loadedKey = LoadKey;
-        // When the final model is on the CPU too, the draft may only use time the final model leaves idle.
-        _diagnostics.Description = $"model={SelectedModel.Key} backend={_final.Backend} draft={(_draft is null ? "off" : DraftModel.Key)}";
-        Session = new DictationSession(recorder, _final, _draft, draftOnlyWhenIdle: _final.Backend != "Vulkan", _diagnostics,
-            draftLanguage: DraftModel.UrduOnly ? SpeechLanguage.Urdu.Code : null, fixText: PolishText);
+        var corrector = AccurateModelFor(Settings.LanguageCode, live: true);
+        _diagnostics.Description = $"model={WriterModel.Key} backend={_final.Backend} " +
+            $"draft={(preview is null ? "off" : DraftModel.Key)} corrects={(Settings.AutoCorrect && CanImprove(Settings.LanguageCode) ? corrector.Key : "off")}";
+        // When the draft shares the processor (or the very model) with the final text, it may only use time
+        // the final model leaves idle.
+        Session = new DictationSession(recorder, _final, preview, draftOnlyWhenIdle: preview == _final || _final.Backend != "Vulkan",
+            _diagnostics, draftLanguage: DraftModel.UrduOnly ? SpeechLanguage.Urdu.Code : null, fixText: PolishText);
     }
 
     /// <summary>Applies the user's "My words" corrections to recognized text.</summary>
@@ -222,11 +244,15 @@ public sealed class SpeechService(
     /// processor, where its light version reads about 30% faster with a few more mistakes: corrections while
     /// dictating then use the light version when it is installed, "Further accurate" the full one, and the
     /// light one is what gets downloaded. Whichever version is installed is used rather than downloading another.
+    /// When the user chose one of the accurate models, that one does both.
     /// </summary>
     public SpeechModel AccurateModelFor(string languageCode, bool live = false)
     {
         if (languageCode != SpeechLanguage.Urdu.Code) return SpeechModel.Turbo;
         SpeechModel full = SpeechModel.UrduAccurate, light = SpeechModel.UrduAccurateLight;
+        // An accurate model chosen in Settings is the one that corrects (see WriterModel).
+        if (SelectedModel.IsUrduAccurate)
+            return Installed(SelectedModel, SelectedModel == full ? light : full) ?? SelectedModel;
         if (GpuEnabled) return Installed(full, light) ?? full;
         return (live ? Installed(light, full) : Installed(full, light)) ?? light;
     }
@@ -235,7 +261,7 @@ public sealed class SpeechService(
 
     // The text is already written by an accurate Urdu model, so reading it again with the other version adds nothing.
     private bool WritesWithAccurate(SpeechModel accurate) =>
-        accurate == SelectedModel || accurate.IsUrduAccurate && SelectedModel.IsUrduAccurate;
+        accurate == WriterModel || accurate.IsUrduAccurate && WriterModel.IsUrduAccurate;
 
     /// <summary>The more accurate model for this language is not on this computer yet but can be downloaded.</summary>
     public bool ImproveNeedsDownload(string languageCode)
@@ -257,7 +283,7 @@ public sealed class SpeechService(
     /// </summary>
     public bool CanSpeedUpCorrections(string languageCode) =>
         CanImprove(languageCode) && AccurateModelFor(languageCode, live: true) == SpeechModel.UrduAccurate
-        && !GpuEnabled && SpeechModel.UrduAccurateLight.CanDownload;
+        && !SelectedModel.IsUrduAccurate && !GpuEnabled && SpeechModel.UrduAccurateLight.CanDownload;
 
     /// <summary>
     /// Reads each recorded utterance again with the accurate model (<paramref name="live"/>: the one for

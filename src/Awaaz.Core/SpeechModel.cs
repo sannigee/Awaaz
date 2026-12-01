@@ -39,7 +39,7 @@ public sealed record SpeechModel(
     /// </summary>
     public static readonly SpeechModel UrduAccurate = new(
         "urdu-turbo", "ggml-turbo-urdu-awaaz-q8_0.bin", "Urdu accurate (turbo, trained on Urdu)", 834,
-        "Fewest mistakes in Urdu, but heavy: about 1.5 GB of memory and a strong graphics card. Urdu fast shows a live draft meanwhile. Urdu only.", AwaazModels + "ggml-turbo-urdu-awaaz-q8_0.bin", KeepsUp: false)
+        "Fewest mistakes in Urdu, but heavy: about 1.5 GB of memory. With a strong graphics card it writes as you speak; otherwise Urdu fast writes and this model corrects each sentence a few seconds later. Urdu only.", AwaazModels + "ggml-turbo-urdu-awaaz-q8_0.bin", KeepsUp: false)
     {
         UrduOnly = true,
     };
@@ -52,7 +52,7 @@ public sealed record SpeechModel(
     /// </summary>
     public static readonly SpeechModel UrduAccurateLight = new(
         "urdu-turbo-light", "ggml-turbo-urdu-awaaz-q4_0.bin", "Urdu accurate light (turbo, trained on Urdu)", 452,
-        "Nearly as accurate as Urdu accurate, but about 30% faster without a strong graphics card and lighter: about 1.1 GB of memory. Urdu fast shows a live draft meanwhile. Urdu only.",
+        "Nearly as accurate as Urdu accurate, but about 30% faster without a strong graphics card and lighter: about 1.1 GB of memory. There Urdu fast writes as you speak and this model corrects each sentence a few seconds later. Urdu only.",
         AwaazModels + "ggml-turbo-urdu-awaaz-q4_0.bin", KeepsUp: false)
     {
         UrduOnly = true,

@@ -10,7 +10,8 @@ online translation, which can be switched off, sends text over the internet.
 
 ## Features
 
-- **Live Urdu dictation.** Text appears about 2 seconds after you speak, on an ordinary laptop CPU.
+- **Live Urdu dictation.** The words appear while you speak, and each sentence is written properly a second
+  or two after you pause, on an ordinary laptop CPU.
 - **Fully offline.** Speech recognition runs locally with [Whisper](https://github.com/openai/whisper) models
   through whisper.cpp. The internet is only used to download a model, and for online translation.
 - **Picks a model to fit the computer.** Awaaz reads the graphics card memory and RAM and chooses a light,
@@ -18,7 +19,8 @@ online translation, which can be switched off, sends text over the internet.
 - **Correct automatically while speaking.** Text appears at once from the fast model; a larger Urdu model then
   reads finished sentences again in the background, together with their neighbours, and corrects them in place
   a few seconds later. On computers without a strong graphics card it uses the light version of that model,
-  which corrects about 30% faster with a few more mistakes.
+  which corrects about 30% faster with a few more mistakes. Choosing an accurate model in Settings never makes
+  the text lag there: the fast model still writes, and the chosen model corrects.
 - **Further accurate Urdu · مزید درست اردو.** After dictating, one click re-reads the whole recording in
   passages of up to 28 seconds with the larger model, which gives it the most context. Sentences you already
   edited are left alone. The large model is downloaded on first use (its light version on computers without a
@@ -89,9 +91,12 @@ Microphone ──► pause detection ──► Whisper (fast Urdu model, CPU) �
 - Corrections from *My words* and spoken punctuation are applied to both the live text and the corrected text.
 - *Type in any app* registers a system-wide shortcut and sends the text as Unicode keyboard input, so Urdu
   arrives correctly whatever keyboard layout is active.
+- While you speak, the fast model also reads the sentence so far whenever it has no finished sentence to
+  write, so the words show up before the pause (the same model in memory, so the app stays light).
 - Speed tuning that made live dictation possible on modest hardware: for the live text the audio window is
-  shrunk to the clip length, temperature fallback is off, flash attention is on, output length is capped, and the CPU and GPU
-  are each given the work that suits them.
+  shrunk to the clip length, temperature fallback is off, flash attention is on, output length is capped to
+  the clip's length (a reading that loops then ends sooner), and the CPU and GPU are each given the work that
+  suits them.
 
 ## Models
 
@@ -211,9 +216,11 @@ of seconds after the speech. Next steps:
 - ~~Try lighter quantization (q5/q4) of the accurate model, so it runs faster and uses less memory.~~ Done: the
   q4_0 version corrects while speaking on computers without a strong graphics card; q5_0 was not faster there.
 - Measure the light corrections on a laptop running on battery.
-- When the accurate model itself writes the text (chosen in Settings, or picked automatically with a strong
-  graphics card), nothing reads sentences again with their neighbours, so short phrases miss that context.
-  With a graphics card, the same model could re-read each short sentence with the ones before it.
+- With a strong graphics card the accurate model itself writes the text, and nothing reads sentences again
+  with their neighbours, so short phrases miss that context. The same model could re-read each short sentence
+  with the ones before it there.
+- Starting Awaaz minimized (for example from a shortcut set to "Run: Minimized") crashes it: the WebView2
+  control cannot create its graphics device for a minimized window.
 - Since no public small Urdu model beats the fast one, a better live draft would have to be trained: for example
   whisper-small fine-tuned on more Urdu speech, or taught by the accurate model (distillation).
 
