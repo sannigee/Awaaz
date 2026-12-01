@@ -49,7 +49,7 @@ public sealed class DiagnosticLog(string directory)
         // Total silence from the microphone itself (muted, or noise cancelling cutting speech) is the usual
         // reason for missing or garbled text, so it is noted.
         Append($"session ended, microphone audio={audio.Length / (double)IAudioRecorder.SampleRate:F1}s " +
-               $"silent={MicrophoneCheck.SilentShare(audio) * 100:F0}%");
+               $"silent={MicrophoneCheck.SilentShare(audio) * 100:F0}% brightness={MicrophoneCheck.Brightness(audio)?.ToString("F3") ?? "-"}");
     }
 
     public void Utterance(int id, float[] samples, string text, TimeSpan transcribeTime, TimeSpan waitedInQueue)
