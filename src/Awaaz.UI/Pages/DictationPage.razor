@@ -270,7 +270,7 @@ else
                     {
                         var audio = Concat(passage.Select(p => p.Samples));
                         await Task.Run(() => Speech.ImproveAsync([(audio, passage[0].Language)],
-                            (_, text) => { better = text; return Task.CompletedTask; }, token), token);
+                            (_, text) => { better = text; return Task.CompletedTask; }, live: true, token), token);
                     }
                     catch (OperationCanceledException) when (token.IsCancellationRequested)
                     {
@@ -365,7 +365,17 @@ else
         // When typing, the passage is only the new sentences (see AutoCorrectLoopAsync).
         string typed = better ?? old;
         if (type && typed.Length > 0) await TypeAsync(typed);
+        if (_autoPending == 0 && Speech.Session?.State == DictationState.Idle) PrepareFurtherAccurate();
         StateHasChanged();
+    }
+
+    /// <summary>
+    /// After speaking, the user will likely want "Further accurate" next; have its model ready by then. While
+    /// sentences are still being corrected this waits until they are done, as their model may be the light one.
+    /// </summary>
+    private void PrepareFurtherAccurate()
+    {
+        if (_autoPending == 0 && _pieces.Any(p => !p.Improved)) Speech.PrepareImprove(Speech.SelectedLanguage.Code);
     }
 
     /// <summary>Where a passage is in the text box, looking near where it was written first; -1 if not found.</summary>
@@ -498,7 +508,7 @@ else
             }
             if (typing) Platform.ShowTypingStatus($"Awaaz is listening… press {Speech.Settings.TypingHotkey} to stop");
             // Load the accurate model now, so the first sentence can be corrected without waiting for it.
-            if (AutoCorrects(Speech.SelectedLanguage.Code)) Speech.PrepareImprove(Speech.SelectedLanguage.Code);
+            if (AutoCorrects(Speech.SelectedLanguage.Code)) Speech.PrepareImprove(Speech.SelectedLanguage.Code, live: true);
             _ = RunLevelMeterAsync();
         }
         else
@@ -513,8 +523,7 @@ else
                 Platform.ShowTypingStatus(null);
             }
             _drafts.Clear();
-            // The user will likely want the accurate version next; have the model ready by then.
-            if (_pieces.Any(p => !p.Improved)) Speech.PrepareImprove(Speech.SelectedLanguage.Code);
+            PrepareFurtherAccurate();
         }
     }
 
@@ -640,7 +649,7 @@ else
                     }
                 }
                 StateHasChanged();
-            }), _improving.Token));
+            }), cancellationToken: _improving.Token));
             _improveNote = changed == 0 ? "Checked: no corrections needed." : $"Corrected {changed} of {groups.Count} passages.";
             if (skipped > 0) _improveNote += $" {skipped} you had edited were left as you wrote them.";
         }

@@ -24,7 +24,7 @@
                 <span class="model-text">
                     <strong>@model.DisplayName</strong>
                     <span class="muted">@model.Description</span>
-                    @if (model.SizeMb >= 500 && !Speech.Device.IsStrong)
+                    @if (model.SizeMb >= 400 && !Speech.Device.IsStrong)
                     {
                         <span class="error small-print">Slow on this computer: the text comes many seconds after you speak.
                             For dictation, Automatic suits this computer best.</span>
@@ -61,12 +61,33 @@
     <label class="switch-row">
         <input type="checkbox" checked="@Speech.Settings.AutoCorrect" @onchange="e => SetAutoCorrect(e.Value is true)" />
         <span>
+            @{ var corrector = Speech.AccurateModelFor(Speech.SelectedLanguage.Code, live: true); }
             <strong>Correct automatically while speaking</strong>
-            <span class="muted">Text appears at once; @Speech.AccurateModelFor(Speech.SelectedLanguage.Code).DisplayName then reads
-                each sentence again in the background and corrects it a few seconds later. Uses about 1.5 GB of memory
+            <span class="muted">Text appears at once; @corrector.DisplayName then reads
+                each sentence again in the background and corrects it a few seconds later. Uses about
+                @(corrector == SpeechModel.UrduAccurateLight ? "1.1" : "1.5") GB of memory
                 while dictating.@(Speech.ImproveNeedsDownload(Speech.SelectedLanguage.Code) ? " It starts after the first \"Further accurate\", which downloads that model." : "")</span>
         </span>
     </label>
+    @if (_lightProgress is { } progress)
+    {
+        <div class="switch-extra muted small-print">
+            <span>Downloading @SpeechModel.UrduAccurateLight.DisplayName… @((int)(progress * 100))%</span>
+            <button class="btn small" @onclick="() => _lightDownload?.Cancel()">Stop</button>
+        </div>
+    }
+    else if (Speech.Settings.AutoCorrect && Speech.CanSpeedUpCorrections(Speech.SelectedLanguage.Code))
+    {
+        <div class="switch-extra muted small-print">
+            <span>Faster corrections: on this computer the accurate model runs on the processor, where its light
+                version corrects about 30% faster with a few more mistakes. "Further accurate" keeps using the full one.</span>
+            <button class="btn small" @onclick="DownloadLightAsync">Download it (@SpeechModel.UrduAccurateLight.SizeMb MB)</button>
+        </div>
+    }
+    @if (_lightError is not null)
+    {
+        <p class="error">@_lightError</p>
+    }
     <label class="switch-row">
         <input type="checkbox" checked="@Speech.Settings.LiveDraft" @onchange="e => SetLiveDraft(e.Value is true)" />
         <span>
@@ -224,6 +245,45 @@
     {
         Speech.Settings.AutoCorrect = enabled;
         Speech.SaveSettings();
+    }
+
+    private CancellationTokenSource? _lightDownload;
+    private double? _lightProgress;
+    private string? _lightError;
+
+    /// <summary>Downloads the light accurate model, which corrections while dictating then use (see SpeechService.AccurateModelFor).</summary>
+    private async Task DownloadLightAsync()
+    {
+        _lightError = null;
+        _lightDownload = new CancellationTokenSource();
+        _lightProgress = 0;
+        double shown = 0;
+        var progress = new Progress<double>(p =>
+        {
+            _lightProgress = p;
+            if (p - shown >= 0.01 || p >= 1)
+            {
+                shown = p;
+                StateHasChanged();
+            }
+        });
+        try
+        {
+            await Task.Run(() => Speech.Models.DownloadAsync(SpeechModel.UrduAccurateLight, progress, _lightDownload.Token));
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _lightError = $"Could not download {SpeechModel.UrduAccurateLight.DisplayName}: {ex.Message}";
+        }
+        finally
+        {
+            _lightDownload.Dispose();
+            _lightDownload = null;
+            _lightProgress = null;
+        }
     }
 
     private void SetVoicePunctuation(bool enabled)

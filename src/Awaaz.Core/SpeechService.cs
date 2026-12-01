@@ -216,36 +216,67 @@ public sealed class SpeechService(
         if (Settings.WordFixes.Remove(fix)) SaveSettings();
     }
 
-    /// <summary>The model "More accurate" uses to read the recorded speech again.</summary>
-    public SpeechModel AccurateModelFor(string languageCode) =>
-        languageCode == SpeechLanguage.Urdu.Code ? SpeechModel.UrduAccurate : SpeechModel.Turbo;
+    /// <summary>
+    /// The model that reads the recorded speech again: for "Further accurate", or with <paramref name="live"/>
+    /// for the corrections made while dictating. Without a graphics card the accurate Urdu model runs on the
+    /// processor, where its light version reads about 30% faster with a few more mistakes: corrections while
+    /// dictating then use the light version when it is installed, "Further accurate" the full one, and the
+    /// light one is what gets downloaded. Whichever version is installed is used rather than downloading another.
+    /// </summary>
+    public SpeechModel AccurateModelFor(string languageCode, bool live = false)
+    {
+        if (languageCode != SpeechLanguage.Urdu.Code) return SpeechModel.Turbo;
+        SpeechModel full = SpeechModel.UrduAccurate, light = SpeechModel.UrduAccurateLight;
+        if (GpuEnabled) return Installed(full, light) ?? full;
+        return (live ? Installed(light, full) : Installed(full, light)) ?? light;
+    }
+
+    private SpeechModel? Installed(params SpeechModel[] choices) => choices.FirstOrDefault(models.IsDownloaded);
+
+    // The text is already written by an accurate Urdu model, so reading it again with the other version adds nothing.
+    private bool WritesWithAccurate(SpeechModel accurate) =>
+        accurate == SelectedModel || accurate.IsUrduAccurate && SelectedModel.IsUrduAccurate;
 
     /// <summary>The more accurate model for this language is not on this computer yet but can be downloaded.</summary>
     public bool ImproveNeedsDownload(string languageCode)
     {
         var accurate = AccurateModelFor(languageCode);
-        return accurate != SelectedModel && !models.IsDownloaded(accurate) && accurate.CanDownload;
+        return !WritesWithAccurate(accurate) && !models.IsDownloaded(accurate) && accurate.CanDownload;
     }
 
     /// <summary>Whether a more accurate model than the one writing the text is installed for this language.</summary>
     public bool CanImprove(string languageCode)
     {
         var accurate = AccurateModelFor(languageCode);
-        return accurate != SelectedModel && models.IsDownloaded(accurate);
+        return !WritesWithAccurate(accurate) && models.IsDownloaded(accurate);
     }
 
     /// <summary>
-    /// Reads each recorded utterance again with the accurate model and reports its new text. The accurate
-    /// model is unloaded a few minutes after use, so the app stays light the rest of the time.
+    /// Corrections while dictating use the full accurate model on the processor because the light one is not
+    /// installed; downloading it (see <see cref="SpeechModel.UrduAccurateLight"/>) makes them faster.
+    /// </summary>
+    public bool CanSpeedUpCorrections(string languageCode) =>
+        CanImprove(languageCode) && AccurateModelFor(languageCode, live: true) == SpeechModel.UrduAccurate
+        && !GpuEnabled && SpeechModel.UrduAccurateLight.CanDownload;
+
+    /// <summary>
+    /// Reads each recorded utterance again with the accurate model (<paramref name="live"/>: the one for
+    /// corrections while dictating) and reports its new text. The model is unloaded a few minutes after use,
+    /// so the app stays light the rest of the time.
     /// </summary>
     public async Task ImproveAsync(
         IReadOnlyList<(float[] Samples, string Language)> utterances,
-        Func<int, string, Task> improved, CancellationToken cancellationToken = default)
+        Func<int, string, Task> improved, bool live = false, CancellationToken cancellationToken = default)
     {
         if (utterances.Count == 0) return;
-        var recognizer = await GetAccurateAsync(AccurateModelFor(utterances[0].Language), cancellationToken);
+        var model = AccurateModelFor(utterances[0].Language, live);
+        // The speed is shown as an estimate for "Further accurate", so only its own model's speed counts.
+        bool measure = model == AccurateModelFor(utterances[0].Language);
+        // Held while reading, so the model cannot be swapped for the other version halfway.
+        await _accurateLock.WaitAsync(cancellationToken);
         try
         {
+            var recognizer = await LoadAccurateAsync(model, cancellationToken);
             for (int i = 0; i < utterances.Count; i++)
             {
                 var (samples, language) = utterances[i];
@@ -256,14 +287,15 @@ public sealed class SpeechService(
                     text.Append(segment).Append(' ');
                 string better = TextCleanup.Clean(text.ToString()).Trim();
                 var took = DiagnosticLog.Since(started);
-                _diagnostics.Improved(i, utterances.Count, seconds, took, better);
-                Settings.ImproveSecondsPerSecond = took.TotalSeconds / Math.Max(1, seconds);
+                _diagnostics.Improved(i, utterances.Count, seconds, took, better, model.Key);
+                if (measure) Settings.ImproveSecondsPerSecond = took.TotalSeconds / Math.Max(1, seconds);
                 await improved(i, PolishText(better, language));
             }
-            SaveSettings();
+            if (measure) SaveSettings();
         }
         finally
         {
+            _accurateLock.Release();
             ScheduleAccurateUnload();
         }
     }
@@ -272,14 +304,27 @@ public sealed class SpeechService(
     public double? ImproveSecondsPerSecond => Settings.ImproveSecondsPerSecond > 0 ? Settings.ImproveSecondsPerSecond : null;
 
     /// <summary>
-    /// Starts loading the accurate model in the background (e.g. when the user stops speaking), so
-    /// "more accurate" can start at once. Loading took 15-20 s on a slow laptop.
+    /// Starts loading the accurate model in the background (<paramref name="live"/>: the one for corrections
+    /// while dictating, when the user starts speaking; otherwise the one for "Further accurate", when they
+    /// stop), so it can start at once. Loading took 15-20 s on a slow laptop.
     /// </summary>
-    public void PrepareImprove(string languageCode)
+    public void PrepareImprove(string languageCode, bool live = false)
     {
         if (!CanImprove(languageCode)) return;
-        _ = GetAccurateAsync(AccurateModelFor(languageCode), CancellationToken.None).ContinueWith(
-            _ => ScheduleAccurateUnload(), TaskScheduler.Default);
+        var model = AccurateModelFor(languageCode, live);
+        _ = Task.Run(async () =>
+        {
+            await _accurateLock.WaitAsync();
+            try
+            {
+                await LoadAccurateAsync(model, CancellationToken.None);
+            }
+            finally
+            {
+                _accurateLock.Release();
+                ScheduleAccurateUnload();
+            }
+        });
     }
 
     // The accurate model is large (about 1.2 GB in memory), so it is kept only for a few minutes after use.
@@ -289,26 +334,20 @@ public sealed class SpeechService(
     private SpeechModel? _accurateModel;
     private CancellationTokenSource? _accurateUnload;
 
-    private async Task<ISpeechRecognizer> GetAccurateAsync(SpeechModel model, CancellationToken cancellationToken)
+    /// <summary>Loads the model, replacing the other accurate model if that one is loaded. Call with the lock held.</summary>
+    private async Task<ISpeechRecognizer> LoadAccurateAsync(SpeechModel model, CancellationToken cancellationToken)
     {
-        await _accurateLock.WaitAsync(cancellationToken);
-        try
-        {
-            _accurateUnload?.Cancel();
-            if (_accurate is not null && _accurateModel == model) return _accurate;
-            if (_accurate is not null) await _accurate.DisposeAsync();
-            _accurate = null;
+        _accurateUnload?.Cancel();
+        if (_accurate is not null && _accurateModel == model) return _accurate;
+        if (_accurate is not null) await _accurate.DisposeAsync();
+        _accurate = null;
+        _accurateModel = null;
 
-            var recognizer = createRecognizer(
-                GpuEnabled, Settings.GpuDevice, Math.Max(1, Environment.ProcessorCount / 2), GpuEnabled);
-            await recognizer.LoadAsync(models.GetPath(model), cancellationToken);
-            (_accurate, _accurateModel) = (recognizer, model);
-            return recognizer;
-        }
-        finally
-        {
-            _accurateLock.Release();
-        }
+        var recognizer = createRecognizer(
+            GpuEnabled, Settings.GpuDevice, Math.Max(1, Environment.ProcessorCount / 2), GpuEnabled);
+        await recognizer.LoadAsync(models.GetPath(model), cancellationToken);
+        (_accurate, _accurateModel) = (recognizer, model);
+        return recognizer;
     }
 
     private void ScheduleAccurateUnload()

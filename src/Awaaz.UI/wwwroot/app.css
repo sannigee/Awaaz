@@ -263,6 +263,9 @@ select {
 .switch-row { display: flex; gap: 12px; align-items: flex-start; margin: 12px 0; cursor: pointer; }
 .switch-row input { margin-top: 5px; width: 18px; height: 18px; accent-color: var(--accent); }
 .switch-row > span { display: flex; flex-direction: column; }
+/* A note or action that belongs to the switch above, lined up with its text. */
+.switch-extra { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: -6px 0 12px 30px; }
+.switch-extra > span { flex: 1 1 260px; }
 
 /* My words */
 .word-fix-panel {
