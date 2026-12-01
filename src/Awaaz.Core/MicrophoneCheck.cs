@@ -49,14 +49,18 @@ public sealed class MicrophoneCheck
     private const int BrightnessFrames = 4 * 50;     // the last 4 s of speech...
     private const int MinBrightnessFrames = 75;      // ...judged once there is 1.5 s of it
     private const float MinSpeechRms = 0.005f;       // -46 dBFS
+    // Speech is what stands well above the background, taken as the quietest fifth of the last 3 s: a steady
+    // hum or fan with nobody speaking (-37 dBFS) then counts as background, not as muffled speech.
     private const float SpeechOverNoise = 4;
+    private const double BackgroundShare = 0.2;
 
     private readonly Queue<bool> _frames = new();
+    private readonly Queue<float> _levels = new();
+    private readonly float[] _sorted = new float[WindowFrames + 1];
     private readonly Queue<(double Energy, double Change)> _speech = new();
     private int _silentFrames;
     private double _sum, _changeSum, _speechEnergy, _speechChange;
     private float _previous;
-    private float _noiseFloor = 0.003f;
     private int _frameFill;
 
     public MicrophoneSound Sound
@@ -86,16 +90,18 @@ public sealed class MicrophoneCheck
             if (++_frameFill < FrameSamples) continue;
             float rms = (float)Math.Sqrt(_sum / FrameSamples);
             bool silent = rms < SilentRms;
-            bool speech = rms >= Math.Max(MinSpeechRms, _noiseFloor * SpeechOverNoise);
-            // Background level (as in SpeechChunker): follows it down quickly, and up only slowly and only from
-            // clearly quiet frames, so speech does not raise it.
-            if (!silent && rms < _noiseFloor) _noiseFloor = _noiseFloor * 0.8f + rms * 0.2f;
-            else if (!silent && rms < _noiseFloor * 2) _noiseFloor = _noiseFloor * 0.98f + rms * 0.02f;
             lock (_frames)
             {
                 _frames.Enqueue(silent);
                 if (silent) _silentFrames++;
                 if (_frames.Count > WindowFrames && _frames.Dequeue()) _silentFrames--;
+
+                _levels.Enqueue(rms);
+                if (_levels.Count > WindowFrames) _levels.Dequeue();
+                _levels.CopyTo(_sorted, 0);
+                Array.Sort(_sorted, 0, _levels.Count);
+                float background = _sorted[(int)(_levels.Count * BackgroundShare)];
+                bool speech = rms >= Math.Max(MinSpeechRms, background * SpeechOverNoise);
                 if (speech)
                 {
                     _speech.Enqueue((_sum, _changeSum));
@@ -120,11 +126,11 @@ public sealed class MicrophoneCheck
         lock (_frames)
         {
             _frames.Clear();
+            _levels.Clear();
             _speech.Clear();
             _silentFrames = 0;
             _sum = _changeSum = _speechEnergy = _speechChange = 0;
             _previous = 0;
-            _noiseFloor = 0.003f;
             _frameFill = 0;
         }
     }
