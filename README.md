@@ -25,7 +25,8 @@ online translation, which can be switched off, sends text over the internet.
   passages of up to 28 seconds with the larger model, which gives it the most context. Sentences you already
   edited are left alone. The large model is downloaded on first use (its light version on computers without a
   strong graphics card), loaded only when needed and unloaded again afterwards. If the full version is on the
-  computer, *Further accurate* uses it.
+  computer, *Further accurate* uses it. It also runs by itself when you stop speaking (Settings can turn that
+  off), and gives way as soon as you press the microphone again.
 - **Type in any app · کسی بھی ایپ میں لکھیں.** Put the cursor in WhatsApp, Word or a browser, press
   **Ctrl+Shift+Space**, speak, and press it again to stop. Awaaz types the (corrected) Urdu there.
 - **Voice punctuation.** Say "فل سٹاپ", "سوالیہ نشان", "کوما", "نئی لائن" or "نیا پیراگراف" (or the

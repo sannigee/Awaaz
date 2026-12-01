@@ -90,6 +90,15 @@
         <p class="error">@_lightError</p>
     }
     <label class="switch-row">
+        <input type="checkbox" checked="@Speech.Settings.FurtherAccurateWhenStopped" @onchange="e => SetFurtherAccurateWhenStopped(e.Value is true)" />
+        <span>
+            <strong>Further accurate when I stop speaking</strong>
+            <span class="muted">When you stop, @Speech.AccurateModelFor(Speech.SelectedLanguage.Code).DisplayName reads everything you said
+                again in long passages and corrects it, as the "Further accurate" button does. Pressing the microphone to
+                speak again stops it.</span>
+        </span>
+    </label>
+    <label class="switch-row">
         <input type="checkbox" checked="@Speech.Settings.LiveDraft" @onchange="e => SetLiveDraft(e.Value is true)" />
         <span>
             <strong>Live preview while speaking</strong>
@@ -293,6 +302,12 @@
             _lightDownload = null;
             _lightProgress = null;
         }
+    }
+
+    private void SetFurtherAccurateWhenStopped(bool enabled)
+    {
+        Speech.Settings.FurtherAccurateWhenStopped = enabled;
+        Speech.SaveSettings();
     }
 
     private void SetVoicePunctuation(bool enabled)
