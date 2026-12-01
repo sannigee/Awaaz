@@ -63,4 +63,13 @@ public interface ISpeechRecognizer : IAsyncDisposable
 
     /// <summary>Transcribes 16 kHz mono samples and yields the text segments as they are decoded.</summary>
     IAsyncEnumerable<string> TranscribeAsync(float[] samples, string languageCode, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Transcribes a passage read again to correct it (sentences joined together), more carefully than live
+    /// text: slower, but without stopping early and dropping the rest of the passage. With
+    /// <paramref name="mostAccurate"/> it takes the most time and makes the fewest mistakes.
+    /// </summary>
+    IAsyncEnumerable<string> TranscribePassageAsync(
+        float[] samples, string languageCode, bool mostAccurate, CancellationToken cancellationToken = default) =>
+        TranscribeAsync(samples, languageCode, cancellationToken);
 }

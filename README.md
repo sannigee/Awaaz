@@ -79,14 +79,18 @@ Microphone ──► pause detection ──► Whisper (fast Urdu model, CPU) �
   model. Consecutive utterances are re-read together, up to 28 seconds per group: Whisper reads at most
   30 seconds at once, and reading neighbouring sentences together stops words being lost at the cuts.
 - Live corrections read sentences together too: all sentences waiting for the accurate model are read as one
-  passage, and a short sentence also takes the one before it along, which costs almost nothing because Whisper
-  reads at least about 9 seconds of audio at a time anyway. In *Type in any app* only new sentences are read,
-  since the earlier ones are already typed.
+  passage, together with the sentences before them up to 12 seconds. Speech is cut at pauses of 0.7 s, so a
+  short phrase such as "چلو دیکھتے ہیں" read on its own came out wrong ("چنو"), and right with the sentence
+  before it. In *Type in any app* only new sentences are read, since the earlier ones are already typed.
+- Passages are read again more carefully than the live text: Whisper's audio window is 1.5x the passage (the
+  whole 30 s window for *Further accurate*). A window shrunk to the clip made Whisper stop early on sentences
+  read together and drop the rest, and read less accurately. If a passage still comes back with much less text
+  than it had, the text is kept as it was.
 - Corrections from *My words* and spoken punctuation are applied to both the live text and the corrected text.
 - *Type in any app* registers a system-wide shortcut and sends the text as Unicode keyboard input, so Urdu
   arrives correctly whatever keyboard layout is active.
-- Speed tuning that made live dictation possible on modest hardware: the audio window is shrunk to the clip
-  length, temperature fallback is off, flash attention is on, output length is capped, and the CPU and GPU
+- Speed tuning that made live dictation possible on modest hardware: for the live text the audio window is
+  shrunk to the clip length, temperature fallback is off, flash attention is on, output length is capped, and the CPU and GPU
   are each given the work that suits them.
 
 ## Models
@@ -207,6 +211,9 @@ of seconds after the speech. Next steps:
 - ~~Try lighter quantization (q5/q4) of the accurate model, so it runs faster and uses less memory.~~ Done: the
   q4_0 version corrects while speaking on computers without a strong graphics card; q5_0 was not faster there.
 - Measure the light corrections on a laptop running on battery.
+- When the accurate model itself writes the text (chosen in Settings, or picked automatically with a strong
+  graphics card), nothing reads sentences again with their neighbours, so short phrases miss that context.
+  With a graphics card, the same model could re-read each short sentence with the ones before it.
 - Since no public small Urdu model beats the fast one, a better live draft would have to be trained: for example
   whisper-small fine-tuned on more Urdu speech, or taught by the accurate model (distillation).
 

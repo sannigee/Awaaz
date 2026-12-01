@@ -283,7 +283,8 @@ public sealed class SpeechService(
                 double seconds = samples.Length / (double)IAudioRecorder.SampleRate;
                 long started = System.Diagnostics.Stopwatch.GetTimestamp();
                 var text = new System.Text.StringBuilder();
-                await foreach (string segment in recognizer.TranscribeAsync(samples, language, cancellationToken))
+                // "Further accurate" is asked for and waited for, so it reads with the most accurate settings.
+                await foreach (string segment in recognizer.TranscribePassageAsync(samples, language, mostAccurate: !live, cancellationToken))
                     text.Append(segment).Append(' ');
                 string better = TextCleanup.Clean(text.ToString()).Trim();
                 var took = DiagnosticLog.Since(started);

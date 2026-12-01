@@ -213,9 +213,11 @@ else
     // cut at an utterance boundary are heard whole and each sentence has its neighbours as context.
     private const int MaxImproveSamples = IAudioRecorder.SampleRate * 28;
 
-    // Whisper always reads at least about 9 s of audio (shorter clips are padded; see MinAudioContext in
-    // WhisperSpeechRecognizer), so a passage up to this length costs about as much as one short sentence.
-    private const int MaxContextPassageSamples = IAudioRecorder.SampleRate * 8;
+    // A sentence is read again together with the ones before it up to this length. On the user's recordings
+    // 12 s corrected words that 8 s left wrong (a first word heard right only together with the next sentence,
+    // a short "چلو" only with the sentence before it); longer added nothing. Whisper reads passages in a window
+    // of at least about 15 s (see WhisperSpeechRecognizer), so up to about 10 s costs as much as one short sentence.
+    private const int MaxContextPassageSamples = IAudioRecorder.SampleRate * 12;
 
     private sealed class Piece(int take, float[] samples, string language, string text)
     {
@@ -349,6 +351,7 @@ else
     {
         _autoPending -= queued;
         string old = JoinTexts(passage.Select(p => p.Text));
+        if (better is not null && LostText(old, better)) better = null;
         if (better is { Length: > 0 } && better != old && passage.All(_pieces.Contains))
         {
             // Earlier corrections may have moved the passage a little; if the user edited it, it is not found
@@ -367,6 +370,17 @@ else
         if (type && typed.Length > 0) await TypeAsync(typed);
         if (_autoPending == 0 && Speech.Session?.State == DictationState.Idle) PrepareFurtherAccurate();
         StateHasChanged();
+    }
+
+    /// <summary>
+    /// Whether a passage read again came back with much less text than it had. Whisper sometimes stops early
+    /// and drops the rest of a passage; the text is then kept as it was rather than losing the words.
+    /// </summary>
+    private static bool LostText(string old, string better)
+    {
+        int before = old.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+        int after = better.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+        return before >= 4 && after < before * 0.6;
     }
 
     /// <summary>
@@ -630,7 +644,7 @@ else
                 _improveDone = i + 1;
                 // The group's sentences were appended one after another with single spaces.
                 string old = JoinTexts(group.Select(p => p.Text));
-                if (better.Length > 0 && better != old)
+                if (better.Length > 0 && better != old && !LostText(old, better))
                 {
                     // Replace the passage where it is. If the user has edited it, it is not found and their
                     // version is kept.
