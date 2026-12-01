@@ -43,9 +43,11 @@ public sealed class MicrophoneCheck
 
     // Brightness: the energy of the change from one sample to the next (a simple high-pass) over the energy
     // of the sound, in frames of speech. Clean read speech (FLEURS Urdu, 299 clips) had a median of 0.24 and
-    // 0.072 or more in 99% of clips; a USB microphone whose speech had almost nothing above 1 kHz (words
-    // misheard by every model, even reading whole sessions as accurately as possible) gave 0.014-0.057.
-    private const double MuffledBrightness = 0.05;
+    // 0.064 or more in 99% of clips. A USB microphone whose speech had almost nothing above 1 kHz (most words
+    // misheard by every model, even reading whole sessions as accurately as possible) gave 0.014-0.037,
+    // usually under 0.03; Bluetooth earbuds (hands-free, 16 kHz) gave 0.034-0.046 with mostly right text. So
+    // only clearly muffled sound is reported.
+    private const double MuffledBrightness = 0.03;
     private const int BrightnessFrames = 4 * 50;     // the last 4 s of speech...
     private const int MinBrightnessFrames = 75;      // ...judged once there is 1.5 s of it
     private const float MinSpeechRms = 0.005f;       // -46 dBFS
