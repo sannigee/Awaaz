@@ -61,11 +61,11 @@ public sealed class DiagnosticLog(string directory)
                $"speed={seconds / Math.Max(0.01, transcribeTime.TotalSeconds):F2}x text={text}");
     }
 
-    /// <summary>A passage read again by "more accurate" (logged in the last session's folder).</summary>
-    public void Improved(int index, int count, double audioSeconds, TimeSpan time, string text)
+    /// <summary>A passage read again by "more accurate" or auto-correct, with this model (logged in the last session's folder).</summary>
+    public void Improved(int index, int count, double audioSeconds, TimeSpan time, string text, string model)
     {
         if (_sessionDir is null) return;
-        Append($"improve {index + 1}/{count} audio={audioSeconds:F1}s time={time.TotalSeconds:F1}s " +
+        Append($"improve {index + 1}/{count} model={model} audio={audioSeconds:F1}s time={time.TotalSeconds:F1}s " +
                $"speed={audioSeconds / Math.Max(0.01, time.TotalSeconds):F2}x text={text}");
     }
 

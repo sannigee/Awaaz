@@ -17,11 +17,13 @@ online translation, which can be switched off, sends text over the internet.
   CPU-only Urdu model or a larger, more accurate one. In light mode the whole app uses about 330 MB of memory.
 - **Correct automatically while speaking.** Text appears at once from the fast model; a larger Urdu model then
   reads finished sentences again in the background, together with their neighbours, and corrects them in place
-  a few seconds later.
+  a few seconds later. On computers without a strong graphics card it uses the light version of that model,
+  which corrects about 30% faster with a few more mistakes.
 - **Further accurate Urdu · مزید درست اردو.** After dictating, one click re-reads the whole recording in
   passages of up to 28 seconds with the larger model, which gives it the most context. Sentences you already
-  edited are left alone. The large model is downloaded on first use, loaded only when needed and unloaded
-  again afterwards.
+  edited are left alone. The large model is downloaded on first use (its light version on computers without a
+  strong graphics card), loaded only when needed and unloaded again afterwards. If the full version is on the
+  computer, *Further accurate* uses it.
 - **Type in any app · کسی بھی ایپ میں لکھیں.** Put the cursor in WhatsApp, Word or a browser, press
   **Ctrl+Shift+Space**, speak, and press it again to stop. Awaaz types the (corrected) Urdu there.
 - **Voice punctuation.** Say "فل سٹاپ", "سوالیہ نشان", "کوما", "نئی لائن" or "نیا پیراگراف" (or the
@@ -56,14 +58,16 @@ online translation, which can be switched off, sends text over the internet.
 ## Download
 
 The Windows installer is on the [Releases](../../releases) page. It needs no admin rights and includes the fast
-Urdu model; the accurate model (874 MB) is downloaded the first time you press *Further accurate*.
+Urdu model; the accurate model (874 MB, or its 474 MB light version without a strong graphics card) is downloaded
+the first time you press *Further accurate*.
 
 ## How it works
 
 ```
 Microphone ──► pause detection ──► Whisper (fast Urdu model, CPU) ──► text on screen at once
                                          │
-                                         └──► finished sentences' audio ──► Whisper (accurate Urdu model, GPU if any)
+                                         └──► finished sentences' audio ──► Whisper (accurate Urdu model on the GPU,
+                                                                              or its light version on the CPU)
                                                                               ──► sentences corrected in place
 
 "Further accurate" ──► recorded audio, ≤28 s groups ──► Whisper (accurate Urdu model) ──► corrected text
@@ -87,16 +91,58 @@ Microphone ──► pause detection ──► Whisper (fast Urdu model, CPU) �
 
 ## Models
 
-The two Urdu models are hosted on Hugging Face:
+Awaaz's Urdu models are hosted on Hugging Face:
 **[MSohailNawaz/awaaz-urdu-whisper](https://huggingface.co/MSohailNawaz/awaaz-urdu-whisper)**
 
 | Model | Size | Based on | Role |
 |---|---|---|---|
 | Urdu fast | 264 MB | [khawajaaliarshad/whisper-small-urdu](https://huggingface.co/khawajaaliarshad/whisper-small-urdu) | Live dictation on any computer; ships with the installer |
-| Urdu accurate | 874 MB | [whisper-large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) + [awaaz-se-alfaaz/whisper-turbo-v3-urdu](https://huggingface.co/awaaz-se-alfaaz/whisper-turbo-v3-urdu) | "Further accurate" pass; downloaded on first use |
+| Urdu accurate | 874 MB | [whisper-large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) + [awaaz-se-alfaaz/whisper-turbo-v3-urdu](https://huggingface.co/awaaz-se-alfaaz/whisper-turbo-v3-urdu) | *Further accurate*, and corrections while speaking with a strong graphics card; downloaded on first use there |
+| Urdu accurate light | 474 MB | the same as Urdu accurate | Corrections while speaking without a strong graphics card, and *Further accurate* there unless the full version is installed; downloaded on first use there |
 
-Both were converted from their Hugging Face checkpoints to ggml and quantized to q8_0 (for the accurate model,
-after merging the LoRA adapter into the base model). The training credit belongs to the original authors.
+They were converted from their Hugging Face checkpoints to ggml and quantized to q8_0 (for the accurate model,
+after merging the LoRA adapter into the base model); the light version is the same merged model quantized to
+q4_0. The training credit belongs to the original authors.
+
+### How the models compare
+
+The most used public Urdu Whisper models on Hugging Face were tested on the
+[FLEURS](https://huggingface.co/datasets/google/fleurs) Urdu test set, read the way Awaaz reads speech (its own
+recognizer, on the processor, i7-10700 with 8 threads). The text was compared after removing punctuation and
+diacritics and treating spelling variants alike (Arabic and Urdu letter forms, لیے and لئے). On the first 100
+clips:
+
+| Model | Size | Words wrong | Letters wrong | Seconds per second of speech |
+|---|---|---|---|---|
+| **Urdu accurate** (Awaaz, q8_0) | 874 MB | **14.4%** | 4.9% | 0.51 |
+| Urdu accurate, q5_0 | 574 MB | 14.9% | 4.9% | 0.63 |
+| **Urdu accurate light** (Awaaz, q4_0) | 474 MB | 17.1% | 6.0% | 0.35 |
+| kingabzpro/whisper-large-v3-urdu | 1657 MB | 21.3% | 8.8% | 1.54 |
+| abdullah090809/whisper-medium-ur | 823 MB | 22.6% | 8.7% | 0.48 |
+| ihanif/whisper-medium-urdu | 823 MB | 23.4% | 8.3% | 0.45 |
+| **Urdu fast** (Awaaz, khawajaaliarshad/whisper-small-urdu) | 264 MB | **25.0%** | 9.1% | 0.15 |
+| abdullah090809/whisper-small-urdu ¹ | 264 MB | 25.2% | 8.6% | 0.17 |
+| kingabzpro/whisper-large-v3-turbo-urdu | 874 MB | 25.2% | 10.0% | 0.49 |
+| openai/whisper-large-v3-turbo (not trained on Urdu) | 874 MB | 26.5% | 12.3% | 0.52 |
+| abeeranajam31/whisper-small-urdu-v2 | 264 MB | 26.6% | 11.0% | 0.17 |
+| sajjadathar/whisper-small-ur | 264 MB | 27.3% | 9.3% | 0.17 |
+| sny2ksa/whisper-urdu-ultimate-hybrid-v2 | 264 MB | 27.4% | 9.7% | 0.16 |
+| r4fo/whisper-small-urdu-kathbath | 264 MB | 30.3% | 10.8% | 0.15 |
+| AbaidurRehmam/whisper-small-urdu-v1 | 264 MB | 32.3% | 11.6% | 0.16 |
+| openai/whisper-small (not trained on Urdu) | 264 MB | 37.8% | 14.1% | 0.17 |
+| kingabzpro/whisper-base-urdu-full | 82 MB | 38.1% | 14.4% | 0.06 |
+| Aly116/whisper-small-ur ² | 264 MB | 87% | 61% | 1.35 |
+
+¹ Trained on FLEURS's training clips, which favours it on this test. ² Repeats itself; stopped after 31 clips.
+Models other than Awaaz's were quantized to q8_0.
+
+On all 299 clips: Urdu accurate 16.4% of words wrong, its light version 18.7%, Urdu fast 25.9% (the FLEURS-trained
+small model 25.7%). With 4 threads, closer to an ordinary laptop, Urdu accurate took 0.67 s per second of speech,
+the light version 0.45 s, the q5_0 version 0.88 s and Urdu fast 0.18 s. Urdu accurate was clearly the best and
+Urdu fast was as good as any small model, so both stay; q4_0 is the version that pays off on the processor (q5_0
+saves memory but reads slower there).
+Not tested: [Urdu Sukhan](https://huggingface.co/Loudness-ai/urdu-sukhan-asr-v1), a turbo model that reports 16.2%
+on FLEURS, because it is only available on request and for non-commercial use.
 
 Online translation uses Google Translate through its free web endpoint, which needs no account but is unofficial,
 so Google may limit or change it. Offline translation uses
@@ -152,12 +198,17 @@ To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php
 mistakes; the accurate model corrects it, but on a laptop running on battery the corrections can arrive tens
 of seconds after the speech. Next steps:
 
-- Benchmark the other public Urdu Whisper models (small and turbo fine-tunes) on the FLEURS Urdu test set for
-  both accuracy and speed, and switch to the best fast model and the best accurate model.
+- ~~Benchmark the other public Urdu Whisper models (small and turbo fine-tunes) on the FLEURS Urdu test set for
+  both accuracy and speed, and switch to the best fast model and the best accurate model.~~ Done: no other model
+  clearly beat Awaaz's two (see [How the models compare](#how-the-models-compare)).
 - ~~Give the live corrections more context: re-read neighbouring sentences together, as *Further accurate*
   does, so words are not lost where one sentence ends and the next begins.~~ Done; still to be measured on a
   laptop running on battery.
-- Try lighter quantization (q5/q4) of the accurate model, so it runs faster and uses less memory.
+- ~~Try lighter quantization (q5/q4) of the accurate model, so it runs faster and uses less memory.~~ Done: the
+  q4_0 version corrects while speaking on computers without a strong graphics card; q5_0 was not faster there.
+- Measure the light corrections on a laptop running on battery.
+- Since no public small Urdu model beats the fast one, a better live draft would have to be trained: for example
+  whisper-small fine-tuned on more Urdu speech, or taught by the accurate model (distillation).
 
 **Testing before the 1.2.0 release is final:** *Type in any app* in Notepad, WhatsApp and Word, and the
 spoken-punctuation words as Whisper actually spells them.
