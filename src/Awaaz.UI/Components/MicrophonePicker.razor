@@ -31,6 +31,10 @@
     {
         <span class="error mic-problem">Cuts out between sounds (noise cancelling), so words are lost. Choose another.</span>
     }
+    else if (_sound == MicrophoneSound.Muffled)
+    {
+        <span class="error mic-problem">Sounds muffled (far away or covered), so words get mixed up. Move it close to your mouth, or choose another.</span>
+    }
     @if (_problem is not null)
     {
         <span class="error mic-problem">@_problem</span>

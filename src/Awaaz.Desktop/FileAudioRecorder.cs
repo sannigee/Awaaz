@@ -33,7 +33,10 @@ public sealed class FileAudioRecorder(string path) : IAudioRecorder
 
     public float Level => 0;
 
-    public MicrophoneSound Sound => MicrophoneSound.Unknown;
+    // Judged on the file's own sound only, not on the silence played after it ends.
+    private readonly MicrophoneCheck _check = new();
+
+    public MicrophoneSound Sound => _check.Sound;
 
     public string? OpenMicrophone => IsRecording ? GetMicrophones()[0].Name : null;
 
@@ -49,7 +52,10 @@ public sealed class FileAudioRecorder(string path) : IAudioRecorder
             {
                 var block = new float[BlockSamples];
                 if (at < samples.Length)
+                {
                     Array.Copy(samples, at, block, 0, Math.Min(BlockSamples, samples.Length - at));
+                    _check.Add(block);
+                }
                 SamplesAvailable?.Invoke(this, block);
                 try { await timer.WaitForNextTickAsync(token); } catch (OperationCanceledException) { }
             }

@@ -20,6 +20,12 @@ public enum MicrophoneSound
     /// of speech, so words lose their beginnings and ends and cannot be recognized.
     /// </summary>
     CutsOut,
+
+    /// <summary>
+    /// Speech arrives without its high sounds (the "s", "sh", "ch", "t" of consonants): a microphone far from
+    /// the mouth, covered or facing away, so similar words are mixed up ("چلو" heard as "چنو").
+    /// </summary>
+    Muffled,
 }
 
 /// <summary>
@@ -35,9 +41,22 @@ public sealed class MicrophoneCheck
     private const double SilentShareForSilent = 0.95;
     private const double SilentShareForCutsOut = 0.25;
 
+    // Brightness: the energy of the change from one sample to the next (a simple high-pass) over the energy
+    // of the sound, in frames of speech. Clean read speech (FLEURS Urdu, 299 clips) had a median of 0.24 and
+    // 0.072 or more in 99% of clips; a USB microphone whose speech had almost nothing above 1 kHz (words
+    // misheard by every model, even reading whole sessions as accurately as possible) gave 0.014-0.057.
+    private const double MuffledBrightness = 0.05;
+    private const int BrightnessFrames = 4 * 50;     // the last 4 s of speech...
+    private const int MinBrightnessFrames = 75;      // ...judged once there is 1.5 s of it
+    private const float MinSpeechRms = 0.005f;       // -46 dBFS
+    private const float SpeechOverNoise = 4;
+
     private readonly Queue<bool> _frames = new();
+    private readonly Queue<(double Energy, double Change)> _speech = new();
     private int _silentFrames;
-    private double _sum;
+    private double _sum, _changeSum, _speechEnergy, _speechChange;
+    private float _previous;
+    private float _noiseFloor = 0.003f;
     private int _frameFill;
 
     public MicrophoneSound Sound
@@ -50,6 +69,7 @@ public sealed class MicrophoneCheck
                 double share = _silentFrames / (double)_frames.Count;
                 return share >= SilentShareForSilent ? MicrophoneSound.Silent
                     : share >= SilentShareForCutsOut ? MicrophoneSound.CutsOut
+                    : _speech.Count >= MinBrightnessFrames && _speechChange / _speechEnergy < MuffledBrightness ? MicrophoneSound.Muffled
                     : MicrophoneSound.Fine;
             }
         }
@@ -60,16 +80,38 @@ public sealed class MicrophoneCheck
         foreach (float sample in samples)
         {
             _sum += sample * sample;
+            float change = sample - _previous;
+            _changeSum += change * change;
+            _previous = sample;
             if (++_frameFill < FrameSamples) continue;
-            bool silent = Math.Sqrt(_sum / FrameSamples) < SilentRms;
-            _sum = 0;
-            _frameFill = 0;
+            float rms = (float)Math.Sqrt(_sum / FrameSamples);
+            bool silent = rms < SilentRms;
+            bool speech = rms >= Math.Max(MinSpeechRms, _noiseFloor * SpeechOverNoise);
+            // Background level (as in SpeechChunker): follows it down quickly, and up only slowly and only from
+            // clearly quiet frames, so speech does not raise it.
+            if (!silent && rms < _noiseFloor) _noiseFloor = _noiseFloor * 0.8f + rms * 0.2f;
+            else if (!silent && rms < _noiseFloor * 2) _noiseFloor = _noiseFloor * 0.98f + rms * 0.02f;
             lock (_frames)
             {
                 _frames.Enqueue(silent);
                 if (silent) _silentFrames++;
                 if (_frames.Count > WindowFrames && _frames.Dequeue()) _silentFrames--;
+                if (speech)
+                {
+                    _speech.Enqueue((_sum, _changeSum));
+                    _speechEnergy += _sum;
+                    _speechChange += _changeSum;
+                    if (_speech.Count > BrightnessFrames)
+                    {
+                        var (energy, old) = _speech.Dequeue();
+                        _speechEnergy -= energy;
+                        _speechChange -= old;
+                    }
+                }
             }
+            _sum = 0;
+            _changeSum = 0;
+            _frameFill = 0;
         }
     }
 
@@ -78,10 +120,25 @@ public sealed class MicrophoneCheck
         lock (_frames)
         {
             _frames.Clear();
+            _speech.Clear();
             _silentFrames = 0;
-            _sum = 0;
+            _sum = _changeSum = _speechEnergy = _speechChange = 0;
+            _previous = 0;
+            _noiseFloor = 0.003f;
             _frameFill = 0;
         }
+    }
+
+    /// <summary>
+    /// How bright the speech in a recording is (its last 4 s of speech; see <see cref="MuffledBrightness"/>),
+    /// or null without speech.
+    /// </summary>
+    public static double? Brightness(ReadOnlySpan<float> samples)
+    {
+        var check = new MicrophoneCheck();
+        check.Add(samples);
+        lock (check._frames)
+            return check._speech.Count == 0 ? null : check._speechChange / check._speechEnergy;
     }
 
     /// <summary>The share (0..1) of a recording in which the microphone sent total silence.</summary>

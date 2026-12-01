@@ -38,8 +38,10 @@ online translation, which can be switched off, sends text over the internet.
   with the *Urdu keyboard* button at the bottom. They stay while you click buttons, so the page does not jump.
 - **Choose the microphone.** The Dictation tab shows which microphone Awaaz listens to (the Windows default
   unless you pick another) with a meter that moves when it hears you, so it is easy to tell which one to
-  speak into, and it warns when a microphone sends nothing at all or keeps cutting out between sounds (noise
-  cancelling), which loses words. The choice is remembered.
+  speak into, and it warns when a microphone sends nothing at all, keeps cutting out between sounds (noise
+  cancelling), which loses words, or sounds muffled. A microphone far from the mouth or covered loses the
+  high sounds of consonants: one whose speech had almost nothing above 1 kHz was misheard by every model, even
+  reading whole recordings as carefully as possible ("چلو" as "چنو"). The choice is remembered.
 - **Urdu ⇄ English translation · ترجمہ.** The *Translate* tab translates Urdu into English and, with the ⇄ button,
   English into Urdu. By default it uses Google Translate online, which is far more accurate and also understands
   Urdu written in English letters ("aap kaise hain"); the text is sent to Google. It can also translate Urdu into
