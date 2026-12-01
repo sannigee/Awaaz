@@ -47,7 +47,7 @@ else
             <MicrophonePicker IsActive="@IsActive" Disabled="@(!idle)" />
 
             <button class="mic @(session.State == DictationState.Listening ? "on" : null)"
-                    disabled="@(session.State == DictationState.Finishing || _improving is not null)"
+                    disabled="@(session.State == DictationState.Finishing || (_improving is not null && !_autoImproving))"
                     aria-label="@(idle ? "Start speaking" : "Stop")" @onclick="() => ToggleAsync()">
                 @if (idle)
                 {
@@ -446,7 +446,7 @@ else
     private async Task TypingHotkeyAsync()
     {
         var session = Speech.Session;
-        if (session is null || !Speech.IsReady || _improving is not null)
+        if (session is null || !Speech.IsReady || (_improving is not null && !_autoImproving))
         {
             Platform.ShowTypingStatus(session is null ? "Awaaz is still loading the speech model…" : "Awaaz is busy correcting text…");
             await Task.Delay(2500);
@@ -520,6 +520,7 @@ else
         _error = null;
         if (session.State == DictationState.Idle)
         {
+            await StopAutomaticImproveAsync();
             try
             {
                 session.Start(Speech.SelectedLanguage.Code);
@@ -552,7 +553,44 @@ else
             }
             _drafts.Clear();
             PrepareFurtherAccurate();
+            // Text typed into another app is already there, so only Awaaz's own copy could be corrected.
+            if (Speech.Settings.FurtherAccurateWhenStopped && !_typingMode) _ = FurtherAccurateWhenDoneAsync(_take);
         }
+    }
+
+    // "Further accurate" started by itself after speaking (see AppSettings.FurtherAccurateWhenStopped).
+    private bool _autoImproving;
+
+    /// <summary>
+    /// After the user stops speaking, reads what they said again as "Further accurate" does, once the sentences
+    /// still being corrected are done. Never downloads a model by itself, and gives way when the user speaks again.
+    /// </summary>
+    private async Task FurtherAccurateWhenDoneAsync(int take)
+    {
+        string language = Speech.SelectedLanguage.Code;
+        while (_autoPending > 0 && _take == take) await Task.Delay(200);
+        if (_take != take || _improving is not null || Speech.Session?.State != DictationState.Idle || !Speech.CanImprove(language))
+            return;
+        _autoImproving = true;
+        try
+        {
+            await ImproveAsync(language);
+        }
+        finally
+        {
+            _autoImproving = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Stops a "Further accurate" that started by itself, so the user can speak again at once.</summary>
+    private async Task StopAutomaticImproveAsync()
+    {
+        if (!_autoImproving || _improving is null) return;
+        _improving.Cancel();
+        for (int i = 0; i < 100 && _improving is not null; i++) await Task.Delay(50);
+        // The user asked for nothing, so "Stopped after 0 of 2 passages" would only puzzle them.
+        _improveNote = null;
     }
 
     private async Task RunLevelMeterAsync()

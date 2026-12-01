@@ -56,6 +56,12 @@ public sealed class AppSettings
     public bool AutoCorrect { get; set; } = true;
 
     /// <summary>
+    /// When the user stops speaking, what they said is read again as "Further accurate" does (long passages,
+    /// the most accurate settings), without pressing the button; starting to speak again stops it.
+    /// </summary>
+    public bool FurtherAccurateWhenStopped { get; set; } = true;
+
+    /// <summary>
     /// Keyboard shortcut that starts and stops dictation into whichever app has the cursor, from anywhere
     /// in Windows; one of <see cref="TypingHotkeys"/>, or empty for off.
     /// </summary>
