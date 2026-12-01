@@ -19,7 +19,12 @@ public sealed class WhisperSpeechRecognizer(bool useGpu, int gpuDevice, int thre
     private const int MinAudioContext = 512;
     private const int MaxAudioContext = 1500;
     // Safety cap so a repetition loop ends quickly; generous for Urdu (~3-4 tokens per word, ~3 words/s).
+    // Counted on the clip's own length (in steps of TokenCapStepSeconds), not on the window, which is at
+    // least 10 s: a 3.8 s clip whose first reading looped ("ییییی…" until the cap, then read again by
+    // whisper.cpp) took 4.1 s with the window's 150 tokens and 2.1 s with a cap fitting its length.
     private const int MaxTokensPerSecond = 15;
+    private const int TokenCapStepSeconds = 2;
+    private const int TokenCapMargin = 16;
     private const int AudioContextBucket = 128;
     private const int AudioContextMargin = 64;
 
@@ -28,7 +33,7 @@ public sealed class WhisperSpeechRecognizer(bool useGpu, int gpuDevice, int thre
     // one per audio length bucket, so only the most recently used few are kept.
     private const int MaxCachedProcessors = 2;
 
-    private readonly Dictionary<(string Language, int AudioContext, bool NoLatin), (WhisperProcessor Processor, long LastUsed)> _processors = [];
+    private readonly Dictionary<(string Language, int AudioContext, int MaxTokens, bool NoLatin), (WhisperProcessor Processor, long LastUsed)> _processors = [];
 
     // Languages written in another script. When one of these comes back with English letters (e.g. "جناب"
     // written as "Gee APP"), the model took the sound for English, so the clip is read again with every
@@ -108,22 +113,24 @@ public sealed class WhisperSpeechRecognizer(bool useGpu, int gpuDevice, int thre
         await _lock.WaitAsync(cancellationToken);
         try
         {
+            int seconds = (int)Math.Ceiling((double)samples.Length / IAudioRecorder.SampleRate / TokenCapStepSeconds) * TokenCapStepSeconds;
+            int maxTokens = Math.Min(audioContext / FramesPerSecond * MaxTokensPerSecond, seconds * MaxTokensPerSecond + TokenCapMargin);
             if (!RetryLatin || !NonLatinLanguages.Contains(languageCode))
             {
-                await foreach (string text in ReadAsync(languageCode, audioContext, noLatin: false, samples, cancellationToken))
+                await foreach (string text in ReadAsync(languageCode, audioContext, maxTokens, noLatin: false, samples, cancellationToken))
                     yield return text;
                 yield break;
             }
 
             // Collected first: if English letters appear, the whole clip is read again.
             var texts = new List<string>();
-            await foreach (string text in ReadAsync(languageCode, audioContext, noLatin: false, samples, cancellationToken))
+            await foreach (string text in ReadAsync(languageCode, audioContext, maxTokens, noLatin: false, samples, cancellationToken))
                 texts.Add(text);
             if (texts.Any(HasLatinLetters))
             {
                 LatinRetries++;
                 texts.Clear();
-                await foreach (string text in ReadAsync(languageCode, audioContext, noLatin: true, samples, cancellationToken))
+                await foreach (string text in ReadAsync(languageCode, audioContext, maxTokens, noLatin: true, samples, cancellationToken))
                     texts.Add(text);
             }
             foreach (string text in texts)
@@ -135,10 +142,10 @@ public sealed class WhisperSpeechRecognizer(bool useGpu, int gpuDevice, int thre
         }
     }
 
-    private async IAsyncEnumerable<string> ReadAsync(
-        string languageCode, int audioContext, bool noLatin, float[] samples, [EnumeratorCancellation] CancellationToken cancellationToken)
+    private async IAsyncEnumerable<string> ReadAsync(string languageCode, int audioContext, int maxTokens, bool noLatin,
+        float[] samples, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var processor = await GetProcessorAsync(languageCode, audioContext, noLatin);
+        var processor = await GetProcessorAsync(languageCode, audioContext, maxTokens, noLatin);
         await foreach (var segment in processor.ProcessAsync(samples, cancellationToken))
         {
             string text = TextCleanup.Clean(segment.Text);
@@ -172,11 +179,11 @@ public sealed class WhisperSpeechRecognizer(bool useGpu, int gpuDevice, int thre
         return Math.Clamp(bucketed, MinAudioContext, MaxAudioContext);
     }
 
-    private async ValueTask<WhisperProcessor> GetProcessorAsync(string languageCode, int audioContext, bool noLatin)
+    private async ValueTask<WhisperProcessor> GetProcessorAsync(string languageCode, int audioContext, int maxTokens, bool noLatin)
     {
         if (_factory is null) throw new InvalidOperationException("Load a model before transcribing.");
 
-        var key = (languageCode, audioContext, noLatin);
+        var key = (languageCode, audioContext, maxTokens, noLatin);
         if (_processors.TryGetValue(key, out var cached))
         {
             _processors[key] = (cached.Processor, ++_uses);
@@ -194,7 +201,7 @@ public sealed class WhisperSpeechRecognizer(bool useGpu, int gpuDevice, int thre
             var builder = _factory.CreateBuilder()
                 .WithThreads(threads)
                 .WithAudioContextSize(audioContext)
-                .WithMaxTokensPerSegment(audioContext / FramesPerSecond * MaxTokensPerSecond)
+                .WithMaxTokensPerSegment(maxTokens)
                 // whisper.cpp re-reads a segment (up to 5 times) when it is unsure (low log-probability)
                 // or when it is looping (low entropy). The "unsure" retries multiplied the time on
                 // Urdu and rarely helped, so only the loop check is kept: it stops a sentence being
