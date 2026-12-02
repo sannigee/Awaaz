@@ -28,7 +28,9 @@ online translation, which can be switched off, sends text over the internet.
   computer, *Further accurate* uses it. It also runs by itself when you stop speaking (Settings can turn that
   off), and gives way as soon as you press the microphone again.
 - **Type in any app · کسی بھی ایپ میں لکھیں.** Put the cursor in WhatsApp, Word or a browser, press
-  **Ctrl+Shift+Space**, speak, and press it again to stop. Awaaz types the (corrected) Urdu there.
+  **Ctrl+Shift+Space**, speak, and press it again to stop. Awaaz types the (corrected) Urdu there. Awaaz
+  can also start minimized (a shortcut set to "Run: Minimized", for example in the Startup folder); the
+  shortcut works without opening its window.
 - **Voice punctuation.** Say "فل سٹاپ", "سوالیہ نشان", "کوما", "نئی لائن" or "نیا پیراگراف" (or the
   English words) to write ۔ ؟ ، or a line break.
 - **My words · میرے الفاظ.** Teach Awaaz the words it gets wrong, such as names. Select the word, press
@@ -222,8 +224,9 @@ of seconds after the speech. Next steps:
 - With a strong graphics card the accurate model itself writes the text, and nothing reads sentences again
   with their neighbours, so short phrases miss that context. The same model could re-read each short sentence
   with the ones before it there.
-- Starting Awaaz minimized (for example from a shortcut set to "Run: Minimized") crashes it: the WebView2
-  control cannot create its graphics device for a minimized window.
+- ~~Starting Awaaz minimized (for example from a shortcut set to "Run: Minimized") crashes it: the WebView2
+  control cannot create its graphics device for a minimized window.~~ Fixed: the window is restored hidden
+  while the page loads, then minimized again. Starting no longer takes the focus away either.
 - Since no public small Urdu model beats the fast one, a better live draft would have to be trained: for example
   whisper-small fine-tuned on more Urdu speech, or taught by the accurate model (distillation).
 

@@ -40,10 +40,12 @@ public sealed class WpfPlatformActions : IPlatformActions, IDisposable
 
     public bool SetTypingHotkey(string hotkey) => Application.Current.Dispatcher.Invoke(() =>
     {
-        // A hidden message-only window receives WM_HOTKEY; it needs no visible window of Awaaz.
+        // A hidden message-only window receives WM_HOTKEY; it needs no visible window of Awaaz. Made with the
+        // default style (visible) it took the focus from Awaaz's window, or from the app in use when Awaaz
+        // started minimized, so typing went nowhere until the user clicked.
         if (_hotkeyWindow is null)
         {
-            _hotkeyWindow = new HwndSource(new HwndSourceParameters("AwaazHotkey") { ParentWindow = new IntPtr(-3) });
+            _hotkeyWindow = new HwndSource(new HwndSourceParameters("AwaazHotkey") { ParentWindow = new IntPtr(-3), WindowStyle = 0 });
             _hotkeyWindow.AddHook(OnHotkeyMessage);
         }
         if (_registered) UnregisterHotKey(_hotkeyWindow.Handle, HotkeyId);
