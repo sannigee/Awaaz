@@ -230,8 +230,10 @@ of seconds after the speech. Next steps:
 - Since no public small Urdu model beats the fast one, a better live draft would have to be trained: for example
   whisper-small fine-tuned on more Urdu speech, or taught by the accurate model (distillation).
 
-**Testing before the 1.2.0 release is final:** *Type in any app* in Notepad, WhatsApp and Word, and the
-spoken-punctuation words as Whisper actually spells them.
+**Testing before the 1.3.0 release is final:** *Type in any app* in Notepad, WhatsApp and Word, and the
+spoken-punctuation words as Whisper actually spells them; the installer on a computer without Awaaz; and the light
+accurate model (`ggml-turbo-urdu-awaaz-q4_0.bin`) on the Hugging Face repo, which computers without a strong
+graphics card download.
 
 **Later:**
 
