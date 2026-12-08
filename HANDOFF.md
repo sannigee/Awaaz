@@ -44,7 +44,10 @@ them itself into `%LOCALAPPDATA%\Awaaz\models` (no SHA-256 check in the app); ne
   phrases are spelled, and auto-correct on the charger. Then promote the release from pre-release.
 - On this PC (no strong graphics card), check that "Further accurate" downloads the q4_0 file from Hugging Face.
 - The Hugging Face model card (its README) still lists only the two q8_0 files. A new card with the q4_0 row, the
-  FLEURS comparison and its SHA-256 was drafted on 2026-12-08 on the other PC (user csvde); the user uploads it.
+  FLEURS comparison and its SHA-256 was drafted on 2026-12-08; the user uploads it.
+- On the other PC (user csvde), the gitignored `dist\` folder holds the tested installer `Awaaz-Setup-1.3.0.exe`
+  (built from d652114; the code has not changed since), `release-notes-1.3.0.md` for the GitHub release and
+  `huggingface-model-card.md` (that new card).
 - The user should revoke the Hugging Face token "AwaazApp" that was pasted into a chat on 2026-11-29.
 - Not tested: Urdu Sukhan (gated, non-commercial). No code license chosen yet.
 
