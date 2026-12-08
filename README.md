@@ -206,6 +206,10 @@ To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php
 ./installer/build-installer.ps1    # writes dist/Awaaz-Setup-<version>.exe
 ```
 
+Inno Setup can also be used without installing it: run its setup with
+`/PORTABLE=1 /CURRENTUSER /DIR=<folder>` (no uninstaller, icons or file associations), then pass
+`-Iscc <folder>\ISCC.exe` to the build script.
+
 ## Next work
 
 **In progress: better live accuracy on ordinary laptops.** The fast model writes text at once but makes more
