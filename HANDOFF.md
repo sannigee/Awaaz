@@ -1,0 +1,57 @@
+# Awaaz: handoff
+
+Where the work stands, so a new session can continue without re-reading old chats. Replace stale lines; git keeps
+the history. Personal project of Sohail (not Sukna work: no ticket, no worklog). Reply to the user in Roman Urdu.
+
+## What it is
+Offline Urdu speech-to-text for Windows: "Awaaz by Sohail". Public repo https://github.com/sannigee/Awaaz (branch
+`main`). See README.md for features, model comparison and the "Next work" list.
+
+- .NET 10. WPF host `src/Awaaz.Desktop` with BlazorWebView; UI in the Razor class library `src/Awaaz.UI` (kept
+  host-neutral for a later MAUI app); logic in `src/Awaaz.Core`; translation in `src/Awaaz.Translation`.
+- Whisper.net 1.9.1 (whisper.cpp) with Vulkan, NAudio, Inno Setup installer in `installer/`.
+- Build `dotnet build Awaaz.slnx`, run `dotnet run --project src/Awaaz.Desktop`. `nuget.config` restores from
+  nuget.org only.
+
+## Models
+Hosted on the public Hugging Face repo https://huggingface.co/MSohailNawaz/awaaz-urdu-whisper. The app downloads
+them itself into `%LOCALAPPDATA%\Awaaz\models` (no SHA-256 check in the app); never copy them there by hand.
+
+| File | Bytes | SHA-256 | Role |
+|---|---|---|---|
+| ggml-small-urdu-q8_0.bin | 264464624 | 9ab62449… | Urdu fast: live text; ships in the installer |
+| ggml-turbo-urdu-awaaz-q8_0.bin | 874188075 | 24eefde3… | Urdu accurate, with a strong graphics card |
+| ggml-turbo-urdu-awaaz-q4_0.bin | 473992235 | 82b826de… | Urdu accurate light, on the processor |
+
+- The q4_0 file was made on the user's other PC and uploaded on 2026-12-08 (HF commit 80ff5a8). Keep that file:
+  re-quantizing here with ggml's q4_0 reference gives the same size but a different hash.
+- Conversion tooling on this PC: `C:\Users\sanig\awconv` (venv, `convert-h5-to-ggml.py`, `merge_lora.py`,
+  `quantize_q8.py`, `quantize_q4.py`). Re-converting the merged model reproduces the published q8_0 byte for byte.
+
+## State (2026-12-08)
+- Last code commit d652114, version 1.3.0, builds clean. Version lives in `src/Awaaz.Desktop/Awaaz.Desktop.csproj` and
+  `installer/Awaaz.iss`; keep both in step.
+- Built:
+  - live dictation with Urdu fast, auto-corrected by the accurate model, and "Further accurate" (runs by itself
+    when speaking stops)
+  - My words (word fixes), typing into any app (global shortcut, default Ctrl+Shift+Space), voice punctuation
+  - offline Urdu to English translation (online both ways) and an on-screen Urdu keyboard
+  - microphone picker with muffled and silent microphone warnings
+- GitHub release v1.2.0 is still a pre-release; no 1.3.0 release yet.
+
+## Next steps and open questions
+- The user still has to test with the real microphone: typing into other apps, how the voice punctuation
+  phrases are spelled, and auto-correct on the charger. Then promote the release from pre-release.
+- On this PC (no strong graphics card), check that "Further accurate" downloads the q4_0 file from Hugging Face.
+- The user should revoke the Hugging Face token "AwaazApp" that was pasted into a chat on 2026-11-29.
+- Not tested: Urdu Sukhan (gated, non-commercial). No code license chosen yet.
+
+## Rules and decisions
+- Commit, push or release only when the user asks in that session. Repo-local git identity: Sohail Nawaz
+  <sani.g252@gmail.com>; never the global (work) identity. `gh` (sannigee) and `hf` (MSohailNawaz) are logged in.
+- Tests never kill the user's apps or send keystrokes to other apps; the user tests those by hand. Back up
+  `%LOCALAPPDATA%\Awaaz\settings.json` around UI tests.
+- Debug builds: `AWAAZ_TEST_AUDIO=<wav>` replaces the microphone; drive the UI over CDP with
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333`.
+- Long Whisper runs started from Claude's tools on this laptop (4 cores) end the Claude session (tool exit code 4,
+  child processes die); the cause is not proven. Let the user run benchmarks, or keep runs to a few clips.
