@@ -43,6 +43,8 @@ them itself into `%LOCALAPPDATA%\Awaaz\models` (no SHA-256 check in the app); ne
 - The user still has to test with the real microphone: typing into other apps, how the voice punctuation
   phrases are spelled, and auto-correct on the charger. Then promote the release from pre-release.
 - On this PC (no strong graphics card), check that "Further accurate" downloads the q4_0 file from Hugging Face.
+- The Hugging Face model card (its README) still lists only the two q8_0 files. A new card with the q4_0 row, the
+  FLEURS comparison and its SHA-256 was drafted on 2026-12-08 on the other PC (user csvde); the user uploads it.
 - The user should revoke the Hugging Face token "AwaazApp" that was pasted into a chat on 2026-11-29.
 - Not tested: Urdu Sukhan (gated, non-commercial). No code license chosen yet.
 
