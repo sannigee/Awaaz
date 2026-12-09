@@ -19,8 +19,9 @@ public static class VoiceCommands
     [
         // Longer phrases first, so "نیا پیراگراف" is not taken for something shorter.
         new(["نیا پیراگراف", "نیا پیرا گراف", "نیا پیرا"], ["new paragraph"], "\n\n", "\n\n"),
-        new(["نئی لائن", "نئی سطر", "نیو لائن"], ["new line"], "\n", "\n"),
-        new(["فل سٹاپ", "فل اسٹاپ", "فُل سٹاپ", "فُل اسٹاپ", "فل سٹاب"], ["full stop", "period"], "۔", "."),
+        // Whisper sometimes writes the English loan words as one word ("فلسٹاپ" from Urdu fast in testing).
+        new(["نئی لائن", "نئی سطر", "نیو لائن", "نیولائن"], ["new line"], "\n", "\n"),
+        new(["فل سٹاپ", "فل اسٹاپ", "فُل سٹاپ", "فُل اسٹاپ", "فل سٹاب", "فلسٹاپ", "فلاسٹاپ"], ["full stop", "period"], "۔", "."),
         new(["سوالیہ نشان", "سوال کا نشان"], ["question mark"], "؟", "?"),
         new(["کوما", "کومہ", "کاما", "کامہ"], ["comma"], "،", ","),
     ];
