@@ -37,6 +37,9 @@
         <section hidden="@(_active != "translate")">
             <TranslatePage @ref="_translatePage" IsActive="@(_active == "translate")" />
         </section>
+        <section hidden="@(_active != "dictionary")">
+            <DictionaryPage IsActive="@(_active == "dictionary")" OnTranslate="TranslateWord" />
+        </section>
         <section hidden="@(_active != "settings")">
             <SettingsPage IsActive="@(_active == "settings")" />
         </section>
@@ -62,7 +65,7 @@
     [
         new("dictate", "Dictation"),
         new("translate", "Translate"),
-        new("dictionary", "Dictionary", ComingSoon: true),
+        new("dictionary", "Dictionary"),
         new("settings", "Settings"),
     ];
 
@@ -83,6 +86,13 @@
     {
         SelectTab("translate");
         _translatePage?.Translate(urdu);
+    }
+
+    // The Dictionary tab's button for a word it does not have: translate it instead.
+    private void TranslateWord((string Text, bool Urdu) word)
+    {
+        SelectTab("translate");
+        _translatePage?.Translate(word.Text, word.Urdu ? TranslationDirection.UrduToEnglish : TranslationDirection.EnglishToUrdu);
     }
 
     // ---- Urdu keyboard: fields for Urdu text are marked data-keyboard="ur" ----

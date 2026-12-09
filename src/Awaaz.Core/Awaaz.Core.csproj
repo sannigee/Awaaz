@@ -6,4 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Offline Urdu-English word list (UrduDictionary), built by tools/DictionaryBuilder from Wiktionary. -->
+    <EmbeddedResource Include="Data\ur-en.json.gz" LogicalName="Awaaz.Core.ur-en.json.gz" />
+  </ItemGroup>
+
 </Project>

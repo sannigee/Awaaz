@@ -1,0 +1,311 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Awaaz.Core;
+
+/// <summary>An Urdu word with its romanization and its meanings in English.</summary>
+public sealed record DictionaryEntry(string Urdu, string? Roman, IReadOnlyList<DictionarySense> Senses);
+
+/// <summary>The meanings of a word as one part of speech ("noun", "verb"…).</summary>
+public sealed record DictionarySense(string PartOfSpeech, IReadOnlyList<string> Glosses)
+{
+    /// <summary>The part of speech in plain words ("adj" is "adjective").</summary>
+    public string PartOfSpeechName => PartOfSpeech switch
+    {
+        "adj" => "adjective",
+        "adv" => "adverb",
+        "pron" => "pronoun",
+        "postp" => "postposition",
+        "prep" => "preposition",
+        "prep_phrase" => "phrase",
+        "intj" => "interjection",
+        "num" => "number",
+        "conj" => "conjunction",
+        "det" => "determiner",
+        "name" => "name",
+        "character" => "letter",
+        "punct" => "punctuation",
+        "combining_form" => "word part",
+        _ => PartOfSpeech.Replace('_', ' '),
+    };
+}
+
+/// <summary>How a search found a word.</summary>
+public enum DictionaryMatchKind
+{
+    /// <summary>The Urdu word, or a form of it, typed in Urdu script.</summary>
+    Urdu,
+    /// <summary>The word typed in Roman Urdu ("pani", "baap").</summary>
+    Roman,
+    /// <summary>An English word in its meanings ("water").</summary>
+    English,
+}
+
+/// <param name="Form">The inflected form that was typed ("باپوں" for "باپ"), when it was not the word itself.</param>
+public sealed record DictionaryMatch(DictionaryEntry Entry, DictionaryMatchKind Kind, string? Form = null);
+
+/// <summary>
+/// Offline Urdu–English word list: about 7,900 Urdu words with English meanings and 30,000 inflected forms, from
+/// English Wiktionary (CC BY-SA 4.0) as extracted by kaikki.org (built by tools/DictionaryBuilder). Searches an
+/// Urdu word (also an inflected form, and without the exact vowel marks), Roman Urdu spelled loosely ("pani",
+/// "paani" and "pānī" alike), or an English word in the meanings.
+/// </summary>
+public sealed class UrduDictionary
+{
+    private const string Resource = "Awaaz.Core.ur-en.json.gz";
+
+    private static Task<UrduDictionary>? _loading;
+
+    private readonly DictionaryEntry[] _entries;
+    private readonly string[] _urduKeys;
+    private readonly string[] _romanKeys;
+    private readonly Dictionary<string, List<int>> _byUrdu = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<int>> _byRoman = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _forms = new(StringComparer.Ordinal);
+
+    // Inflected forms listed per word. Everyday words have declension or conjugation tables ("پانیوں", "باپوں"),
+    // rare and literary ones mostly not, so among equal matches this puts "پانی" before "آب" for "water".
+    private readonly int[] _formCount;
+
+    public string Source { get; }
+    public string License { get; }
+    public int Count => _entries.Length;
+
+    /// <summary>Loads the word list shipped with the app once, off the calling thread.</summary>
+    public static Task<UrduDictionary> LoadAsync() =>
+        _loading ??= Task.Run(() =>
+        {
+            using var stream = typeof(UrduDictionary).Assembly.GetManifestResourceStream(Resource)
+                ?? throw new InvalidOperationException($"The word list ({Resource}) is missing from Awaaz.Core.");
+            return Read(stream);
+        });
+
+    /// <summary>Reads a word list in the format tools/DictionaryBuilder writes (gzip-compressed JSON).</summary>
+    public static UrduDictionary Read(Stream gzipJson)
+    {
+        using var gz = new GZipStream(gzipJson, CompressionMode.Decompress);
+        using var doc = JsonDocument.Parse(gz);
+        var root = doc.RootElement;
+        var entries = root.GetProperty("words").EnumerateArray().Select(w => new DictionaryEntry(
+            w.GetProperty("w").GetString()!,
+            w.TryGetProperty("r", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null,
+            w.GetProperty("s").EnumerateArray().Select(s => new DictionarySense(
+                s.GetProperty("p").GetString()!,
+                s.GetProperty("g").EnumerateArray().Select(g => g.GetString()!).ToArray())).ToArray())).ToArray();
+        var forms = root.GetProperty("forms").EnumerateObject().Select(f => (f.Name, f.Value.GetString()!)).ToList();
+        return new UrduDictionary(entries, forms,
+            root.TryGetProperty("source", out var source) ? source.GetString() ?? "" : "",
+            root.TryGetProperty("license", out var license) ? license.GetString() ?? "" : "");
+    }
+
+    private UrduDictionary(DictionaryEntry[] entries, IEnumerable<(string Form, string Word)> forms, string source, string license)
+    {
+        _entries = entries;
+        Source = source;
+        License = license;
+        _urduKeys = new string[entries.Length];
+        _romanKeys = new string[entries.Length];
+        for (int i = 0; i < entries.Length; i++)
+        {
+            _urduKeys[i] = UrduKey(entries[i].Urdu);
+            _romanKeys[i] = entries[i].Roman is { } roman ? RomanKey(roman) : "";
+            Add(_byUrdu, _urduKeys[i], i);
+            if (_romanKeys[i].Length > 0) Add(_byRoman, _romanKeys[i], i);
+        }
+        _formCount = new int[entries.Length];
+        foreach (var (form, word) in forms)
+            if (_byUrdu.TryGetValue(UrduKey(word), out var index) && _forms.TryAdd(UrduKey(form), index[0]))
+                _formCount[index[0]]++;
+
+        static void Add(Dictionary<string, List<int>> map, string key, int index)
+        {
+            if (!map.TryGetValue(key, out var list)) map[key] = list = [];
+            list.Add(index);
+        }
+    }
+
+    /// <summary>
+    /// Words matching <paramref name="query"/>, best first. Urdu script is looked up as an Urdu word (or a form of
+    /// one); other text both as Roman Urdu and as English, with exact matches of either before partial ones.
+    /// </summary>
+    public IReadOnlyList<DictionaryMatch> Search(string query, int max = 30)
+    {
+        query = query.Trim();
+        if (query.Length == 0) return [];
+        var results = new List<DictionaryMatch>();
+        var seen = new HashSet<int>();
+
+        void Take(IEnumerable<int> indexes, DictionaryMatchKind kind, string? form = null)
+        {
+            foreach (int i in indexes)
+                if (results.Count < max && seen.Add(i)) results.Add(new DictionaryMatch(_entries[i], kind, form));
+        }
+
+        if (IsUrduScript(query))
+        {
+            string key = UrduKey(query);
+            if (_byUrdu.TryGetValue(key, out var exact)) Take(exact, DictionaryMatchKind.Urdu);
+            if (_forms.TryGetValue(key, out int lemma)) Take([lemma], DictionaryMatchKind.Urdu, query);
+            Take(StartingWith(_urduKeys, key), DictionaryMatchKind.Urdu);
+            return results;
+        }
+
+        string roman = RomanKey(query);
+        var english = SearchEnglish(query);
+        var englishExact = english.Where(e => e.Score < 100).Select(e => e.Index).ToList();
+        _byRoman.TryGetValue(roman, out var romanExact);
+        // "bat" is both Urdu بات and English; "tree" only reads as Urdu ("tri") once respelled, so English comes first.
+        bool typedAsRoman = roman == Regex.Replace(query.ToLowerInvariant(), @"\s+", " ");
+        if (romanExact is not null && (typedAsRoman || englishExact.Count == 0)) Take(romanExact, DictionaryMatchKind.Roman);
+        Take(englishExact, DictionaryMatchKind.English);
+        if (romanExact is not null) Take(romanExact, DictionaryMatchKind.Roman);
+        // Near spellings only help Roman Urdu; for an English word they would list unrelated Urdu words.
+        if (roman.Length >= 3 && (romanExact is not null || englishExact.Count == 0))
+            Take(StartingWith(_romanKeys, roman), DictionaryMatchKind.Roman);
+        if (roman.Length >= 3 && romanExact is null && englishExact.Count == 0)
+            Take(OneEditAway(roman), DictionaryMatchKind.Roman);
+        Take(english.Select(e => e.Index), DictionaryMatchKind.English);
+        return results;
+    }
+
+    // Words whose key starts with the query's, shortest first (the closest to what was typed).
+    private static IEnumerable<int> StartingWith(string[] keys, string key) =>
+        Enumerable.Range(0, keys.Length)
+            .Where(i => keys[i].Length > key.Length && keys[i].StartsWith(key, StringComparison.Ordinal))
+            .OrderBy(i => keys[i].Length).ThenBy(i => keys[i], StringComparer.Ordinal);
+
+    // Roman spellings one letter added, dropped or changed away ("kia" for "kya").
+    private IEnumerable<int> OneEditAway(string key) =>
+        Enumerable.Range(0, _romanKeys.Length)
+            .Where(i => _romanKeys[i].Length > 0 && Math.Abs(_romanKeys[i].Length - key.Length) <= 1 &&
+                        _romanKeys[i] != key && WithinOneEdit(_romanKeys[i], key))
+            .OrderBy(i => Math.Abs(_romanKeys[i].Length - key.Length))   // a changed letter first: "kia", "kya"
+            .ThenByDescending(i => _formCount[i])
+            .ThenBy(i => _romanKeys[i].Length);
+
+    /// <summary>
+    /// Entries with the English words of <paramref name="query"/> in their meanings, best first. Score: under 100
+    /// when one meaning is exactly the query ("water", or "to go" for "go"); then everyday words first (see
+    /// <see cref="_formCount"/>), then by how early that meaning comes.
+    /// </summary>
+    private List<(int Index, int Score)> SearchEnglish(string query)
+    {
+        string q = EnglishKey(query);
+        if (q.Length < 2) return [];
+        var word = new Regex(@"(?<![\p{L}\p{N}])" + Regex.Escape(q) + @"(?![\p{L}\p{N}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var found = new List<(int Index, int Score, int Order)>();
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            int best = int.MaxValue, bestOrder = 0, order = 0;
+            foreach (var sense in _entries[i].Senses)
+                foreach (string gloss in sense.Glosses)
+                {
+                    order++;
+                    if (!word.IsMatch(gloss)) continue;
+                    // Each meaning lists close words: "house, home"; "to go, to leave".
+                    bool exact = gloss.Split([',', ';'], StringSplitOptions.TrimEntries).Any(part => EnglishKey(part) == q);
+                    int score = exact ? 0 : 200;
+                    if (sense.PartOfSpeech == "name") score += 60;   // countries and people after ordinary words
+                    if (score < best) (best, bestOrder) = (score, order);
+                }
+            if (best != int.MaxValue) found.Add((i, best, bestOrder));
+        }
+        return found.OrderBy(f => f.Score)
+            .ThenByDescending(f => _formCount[f.Index] > 0)
+            .ThenBy(f => f.Order)
+            // Everyday words also have more meanings listed ("پانی": water, rain, tear… before "نیر").
+            .ThenByDescending(f => _entries[f.Index].Senses.Sum(s => s.Glosses.Count))
+            .ThenBy(f => _entries[f.Index].Urdu.Length)
+            .Select(f => (f.Index, f.Score)).ToList();
+    }
+
+    private static string EnglishKey(string text)
+    {
+        string s = Regex.Replace(text.ToLowerInvariant(), @"\([^)]*\)", " ");
+        s = Regex.Replace(s, @"^\s*(to|a|an|the)\s+", "");
+        return Regex.Replace(s, @"[^\p{L}\p{N}' -]", " ").Trim();
+    }
+
+    /// <summary>Whether the text is written in Urdu (Arabic) script.</summary>
+    public static bool IsUrduScript(string text) => text.Any(c => c is >= '؀' and <= 'ۿ' or >= 'ݐ' and <= 'ݿ');
+
+    /// <summary>
+    /// An Urdu word for comparing: no vowel marks or tatweel, and the Arabic forms of yeh, kaf and heh as the Urdu
+    /// ones, since keyboards and Whisper write both.
+    /// </summary>
+    public static string UrduKey(string text)
+    {
+        var sb = new StringBuilder(text.Length);
+        foreach (char c in text.Normalize(NormalizationForm.FormC))
+        {
+            if (c is >= 'ً' and <= 'ٟ' or 'ٰ' or 'ـ' or '‌' or '‍' or '‏') continue;
+            sb.Append(c switch
+            {
+                'ي' or 'ى' => 'ی',   // ي ى -> ی
+                'ك' => 'ک',               // ك -> ک
+                'ه' => 'ہ',               // ه -> ہ
+                'ۂ' => 'ہ',               // ۂ -> ہ
+                'ۓ' => 'ے',               // ۓ -> ے
+                'أ' or 'إ' => 'ا',   // أ إ -> ا
+                _ => c,
+            });
+        }
+        return Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
+    }
+
+    /// <summary>
+    /// A romanization for comparing: plain letters, as people type Roman Urdu. Wiktionary's "bāp", "cirāġ" and
+    /// "śams" become "bap", "chiragh" and "shams", like the typed "baap", "chiragh" and "shams"; doubled letters
+    /// count once, "ee" is "i", "oo" is "u", "w" is "v" and "q" is "k".
+    /// </summary>
+    public static string RomanKey(string text)
+    {
+        var sb = new StringBuilder(text.Length + 4);
+        string lower = text.ToLowerInvariant().Normalize(NormalizationForm.FormC);
+        for (int i = 0; i < lower.Length; i++)
+        {
+            char c = lower[i];
+            char next = i + 1 < lower.Length ? lower[i + 1] : '\0';
+            switch (c)
+            {
+                case 'ś' or 'š' or 'ṣ': sb.Append("sh"); break;
+                case 'č' or 'ć': sb.Append("ch"); break;
+                case 'c': sb.Append(next == 'h' ? "c" : "ch"); break;   // Wiktionary's "c" is ch, its "ch" chh
+                case 'ġ' or 'ğ' or 'ḡ': sb.Append("gh"); break;
+                case 'ḵ' or 'x': sb.Append("kh"); break;
+                case 'ž' or 'ź': sb.Append("zh"); break;
+                case 'q': sb.Append('k'); break;
+                case 'w': sb.Append('v'); break;
+                default: sb.Append(c); break;
+            }
+        }
+        // Drop accents (ā, ṭ, õ, nasal marks), apostrophes and hyphens.
+        var plain = new StringBuilder(sb.Length);
+        foreach (char c in sb.ToString().Normalize(NormalizationForm.FormD))
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark) continue;
+            if (c is >= 'a' and <= 'z' or ' ') plain.Append(c);
+        }
+        string s = plain.ToString().Replace("ee", "i").Replace("oo", "u");
+        var key = new StringBuilder(s.Length);
+        foreach (char c in s)
+            if (key.Length == 0 || key[^1] != c) key.Append(c);
+        return Regex.Replace(key.ToString(), @"\s+", " ").Trim();
+    }
+
+    private static bool WithinOneEdit(string a, string b)
+    {
+        if (a.Length < b.Length) (a, b) = (b, a);
+        int i = 0, j = 0, edits = 0;
+        while (i < a.Length && j < b.Length)
+        {
+            if (a[i] == b[j]) { i++; j++; continue; }
+            if (++edits > 1) return false;
+            if (a.Length == b.Length) { i++; j++; } else i++;
+        }
+        return edits + (a.Length - i) <= 1;
+    }
+}

@@ -1,0 +1,186 @@
+@* Dictionary tab: the offline Urdu–English word list (UrduDictionary, from English Wiktionary). One search field
+   takes an Urdu word (or a form of it), Roman Urdu or an English word; results show as the user types. A word
+   that is not in the list can be sent to the Translate tab. *@
+@inject IJSRuntime JS
+
+<div class="dictionary">
+    <div class="dict-search">
+        <input @ref="_input" id="dictionary-search" type="search" autocomplete="off" spellcheck="false"
+               @attributes="InputAttributes" value="@_query" @oninput="OnInput"
+               placeholder="@(_urduInput ? "اردو لفظ لکھیں" : "Type an English word or Roman Urdu (pani, shukriya)")"
+               aria-label="Word to look up" />
+        <button type="button" class="btn" @onclick="SwitchKeyboardAsync"
+                title="@(_urduInput ? "Type English or Roman Urdu instead" : "Type in Urdu script (the keyboard switches to Urdu)")">
+            @if (_urduInput)
+            {
+                <span>ABC · English</span>
+            }
+            else
+            {
+                <span>Urdu · <span lang="ur">اردو</span></span>
+            }
+        </button>
+    </div>
+
+    @if (_error is not null)
+    {
+        <p class="error">@_error</p>
+    }
+    else if (_dictionary is null)
+    {
+        <p class="muted">Loading the word list…</p>
+    }
+    else if (_query.Trim().Length == 0)
+    {
+        <div class="card">
+            <h2>Dictionary <span class="urdu-inline">لغت</span></h2>
+            <p class="muted">
+                Look up a word without the internet: type an Urdu word for its meaning in English (forms like
+                <span lang="ur" class="urdu-inline">باپوں</span> find <span lang="ur" class="urdu-inline">باپ</span>),
+                or an English word, or Urdu in English letters (<em>pani</em>, <em>baap</em>, <em>shukriya</em>), for the Urdu word.
+            </p>
+        </div>
+    }
+    else if (_results.Count == 0)
+    {
+        <div class="card">
+            <p>No word found for “@_query.Trim()”.</p>
+            <p class="muted small-print">
+                The word list has @_dictionary.Count.ToString("N0") common words. Sentences and rarer words are better
+                translated.
+            </p>
+            <button class="btn" @onclick="TranslateQueryAsync">Translate it · ترجمہ کریں</button>
+        </div>
+    }
+    else
+    {
+        <p class="muted small-print dict-count">@ResultsText</p>
+        <div class="dict-results">
+            @foreach (var match in _results)
+            {
+                var entry = match.Entry;
+                <article class="dict-entry">
+                    <div class="dict-head">
+                        <span class="dict-urdu" lang="ur" dir="rtl">@entry.Urdu</span>
+                        @if (entry.Roman is not null)
+                        {
+                            <span class="dict-roman">@entry.Roman</span>
+                        }
+                        <button type="button" class="btn small dict-copy" @onclick="() => CopyAsync(entry.Urdu)">
+                            @(_copied == entry.Urdu ? "Copied" : "Copy")
+                        </button>
+                    </div>
+                    @if (match.Form is not null)
+                    {
+                        <p class="muted small-print">
+                            <span lang="ur" class="urdu-inline">@match.Form</span> is a form of this word.
+                        </p>
+                    }
+                    @foreach (var sense in entry.Senses)
+                    {
+                        <p class="dict-sense"><span class="dict-pos">@sense.PartOfSpeechName</span> @string.Join("; ", sense.Glosses)</p>
+                    }
+                </article>
+            }
+        </div>
+    }
+
+    @if (_dictionary is not null)
+    {
+        <p class="muted small-print dict-credit">
+            @_dictionary.Count.ToString("N0") Urdu words from English Wiktionary (CC BY-SA 4.0), extracted by kaikki.org.
+            Works offline.
+        </p>
+    }
+</div>
+
+@code {
+    [Parameter] public bool IsActive { get; set; }
+
+    /// <summary>Sends a word that is not in the list to the Translate tab (text, and whether it is Urdu).</summary>
+    [Parameter] public EventCallback<(string Text, bool Urdu)> OnTranslate { get; set; }
+
+    private UrduDictionary? _dictionary;
+    private string? _error;
+    private string _query = string.Empty;
+    private IReadOnlyList<DictionaryMatch> _results = [];
+    private bool _urduInput;
+    private string? _copied;
+    private ElementReference _input;
+    private bool _focusPending;
+
+    // The field is an Urdu field (keyboard switched to Urdu, right to left, Nastaliq) only when the user chose
+    // to type Urdu; otherwise its direction follows what is typed.
+    private Dictionary<string, object> InputAttributes => _urduInput
+        ? new() { ["class"] = "dict-input nastaliq", ["dir"] = "rtl", ["lang"] = "ur", ["data-keyboard"] = "ur" }
+        : new() { ["class"] = "dict-input", ["dir"] = "auto", ["lang"] = "en" };
+
+    private string ResultsText
+    {
+        get
+        {
+            string count = _results.Count == 1 ? "1 word"
+                : _results.Count >= MaxResults ? $"The {MaxResults} closest words" : $"{_results.Count} words";
+            return _results.All(r => r.Kind == DictionaryMatchKind.English) ? $"{count} with this meaning"
+                : _results[0].Kind == DictionaryMatchKind.Roman ? $"{count} · Roman Urdu spellings are matched loosely"
+                : count;
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!IsActive) return;
+        _focusPending = true;
+        if (_dictionary is not null || _error is not null) return;
+        try
+        {
+            _dictionary = await UrduDictionary.LoadAsync();
+            Search();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not load the word list: {ex.Message}";
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The cursor goes to the search field whenever the tab is opened.
+        if (_focusPending && IsActive)
+        {
+            _focusPending = false;
+            await JS.InvokeVoidAsync("awaaz.focus", _input);
+        }
+    }
+
+    private void OnInput(ChangeEventArgs e)
+    {
+        _query = e.Value?.ToString() ?? string.Empty;
+        Search();
+    }
+
+    private const int MaxResults = 30;
+
+    private void Search() => _results = _dictionary?.Search(_query, MaxResults) ?? [];
+
+    private async Task SwitchKeyboardAsync()
+    {
+        _urduInput = !_urduInput;
+        StateHasChanged();
+        await Task.Yield();
+        // Back into the field, now marked for Urdu or not, so the keyboard follows.
+        await JS.InvokeVoidAsync("awaaz.focus", _input);
+    }
+
+    private async Task CopyAsync(string urdu)
+    {
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", urdu);
+        _copied = urdu;
+        StateHasChanged();
+        await Task.Delay(1500);
+        if (_copied == urdu) _copied = null;
+    }
+
+    private Task TranslateQueryAsync() =>
+        OnTranslate.InvokeAsync((_query.Trim(), UrduDictionary.IsUrduScript(_query)));
+}

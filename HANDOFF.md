@@ -41,11 +41,20 @@ them itself into `%LOCALAPPDATA%\Awaaz\models` (no SHA-256 check in the app); ne
   - My words (word fixes), typing into any app (global shortcut, default Ctrl+Shift+Space), voice punctuation
   - offline Urdu to English translation (online both ways) and an on-screen Urdu keyboard
   - microphone picker with muffled and silent microphone warnings
-- GitHub release v1.2.0 is still a pre-release; no 1.3.0 release yet.
+  - Dictionary tab (branch `dictionary`): offline Urdu–English word list, 7,880 words and 30,000 forms from
+    English Wiktionary via kaikki.org (CC BY-SA 4.0), embedded in Awaaz.Core as `Data/ur-en.json.gz` (370 KB);
+    `tools/DictionaryBuilder` rebuilds it. Searches Urdu (also inflected forms), loose Roman Urdu and English.
+- GitHub release v1.2.0 is still a pre-release; no 1.3.0 release yet. The user put the release on hold on
+  2026-12-09 to finish the app first; `dist\release-1.3.0-url.txt` on the other PC opens a prefilled release page.
 
 ## Next steps and open questions
-- The user still has to test with the real microphone: typing into other apps, how the voice punctuation
-  phrases are spelled, and auto-correct on the charger. Then promote the release from pre-release.
+- Microphone test on the other PC (2026-12-09): its EKSA H12E headset (the Windows default) sends exact digital
+  silence 60-100% of the time, so the text came out wrong; the AUKEY PC-LM5 USB table mic works but sounds
+  muffled unless it is close to the mouth (brightness 0.010-0.020; 0.118 when close). Awaaz is set to the AUKEY.
+- Voice punctuation, from that test: Urdu accurate writes "سوالیہ نشان" as "سوالیاں نشان" / "سوال یا نشان", and
+  a muffled "فل سٹاپ" as "پول اسٹاف"; those are now commands (d76423b). Still to test: typing into other apps,
+  and the punctuation words with the microphone close.
+- Auto-correct on the charger and on battery is still to be measured.
 - On this PC (no strong graphics card), check that "Further accurate" downloads the q4_0 file from Hugging Face.
 - On the other PC (user csvde), the gitignored `dist\` folder holds the installer `Awaaz-Setup-1.3.0.exe` (rebuilt
   on 2026-12-09 after the translation model moved) and `release-notes-1.3.0.md` for the GitHub release. The

@@ -52,6 +52,11 @@ online translation, which can be switched off, sends text over the internet.
   connection Awaaz falls back to that. Text is translated as you type, a moment after each pause, and the tab
   shows whether the internet is connected: when it is lost, the text waits and is translated by itself when the
   connection is back. Press *English* on the Dictation tab to translate what you said.
+- **Dictionary · لغت.** The *Dictionary* tab looks up words offline, as you type: an Urdu word for its meanings
+  in English (also a form of it: "باپوں" finds "باپ", "گئے" finds "جانا"), an English word for the Urdu words
+  that mean it ("water": پانی، آب…), or Urdu in English letters, spelled loosely ("pani", "paani", "kia").
+  About 7,900 words and 30,000 of their forms, from English Wiktionary. A word it does not have can be sent to
+  the *Translate* tab.
 - **Other languages.** General Whisper models are available for languages other than Urdu.
 - **Windows installer.** A per-user installer (no admin rights needed) with the .NET runtime and the fast Urdu
   model included, so dictation works straight after installing.
@@ -176,6 +181,8 @@ some everyday phrases wrong.
 - **Python** (PyTorch, whisper.cpp scripts) for model conversion and quantization
 - **Google Translate** for online translation; **ONNX Runtime** and **Microsoft.ML.Tokenizers** (SentencePiece) for
   offline translation
+- **Wiktionary** (CC BY-SA 4.0, extracted by [kaikki.org](https://kaikki.org/dictionary/Urdu/)) for the dictionary's
+  word list, kept compressed inside `Awaaz.Core` (370 KB)
 - **Inno Setup** for the Windows installer
 
 ## Project structure
@@ -188,6 +195,7 @@ some everyday phrases wrong.
 | `src/Awaaz.UI` | Razor components shared by the desktop app and a future mobile app |
 | `src/Awaaz.Desktop` | WPF host, microphone capture, Windows hardware detection |
 | `installer` | Inno Setup script and build script for the installer |
+| `tools/DictionaryBuilder` | Builds the dictionary's word list (`src/Awaaz.Core/Data/ur-en.json.gz`) from Wiktionary |
 
 ## Building
 
@@ -248,7 +256,8 @@ strong graphics card download.~~ Done: it is there, the same file that was teste
   unofficial; and a more accurate offline model that also does English → Urdu (IndicTrans2, MIT, is a candidate).
   The offline model files are now downloaded from Awaaz's own Hugging Face repo,
   [MSohailNawaz/awaaz-opus-mt-ur-en](https://huggingface.co/MSohailNawaz/awaaz-opus-mt-ur-en).
-- English–Urdu dictionary
+- ~~English–Urdu dictionary~~ Done: offline, about 7,900 words from Wiktionary. Next: more words (a larger
+  word list with a clear license), and looking up a word straight from the dictated text
 - Android app (.NET MAUI), reusing the existing UI library
 - A signed installer, so Windows SmartScreen does not warn on install
 

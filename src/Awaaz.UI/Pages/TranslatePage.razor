@@ -237,12 +237,12 @@
     });
 
     /// <summary>Puts dictated Urdu in and translates it to English (the Dictation tab's translate button).</summary>
-    public void Translate(string urdu)
+    public void Translate(string text, TranslationDirection direction = TranslationDirection.UrduToEnglish)
     {
         if (_downloadProgress is not null) return;
         CancelTypingPause();
-        _direction = TranslationDirection.UrduToEnglish;
-        _source = urdu.Trim();
+        _direction = direction;
+        _source = text.Trim();
         _target = string.Empty;
         _ = RunAsync(live: false);
     }
