@@ -64,11 +64,15 @@ public sealed class UrduDictionary
     private readonly string[] _romanKeys;
     private readonly Dictionary<string, List<int>> _byUrdu = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<int>> _byRoman = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, int> _forms = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<int>> _forms = new(StringComparer.Ordinal);
 
     // Inflected forms listed per word. Everyday words have declension or conjugation tables ("پانیوں", "باپوں"),
     // rare and literary ones mostly not, so among equal matches this puts "پانی" before "آب" for "water".
     private readonly int[] _formCount;
+
+    // Places and people. Wiktionary tags some as nouns ("گیا": "Gaya (a city in Bihar, India)"), but their
+    // meanings start with a capital letter, unlike ordinary words ("water", "to go").
+    private readonly bool[] _isName;
 
     public string Source { get; }
     public string License { get; }
@@ -95,7 +99,12 @@ public sealed class UrduDictionary
             w.GetProperty("s").EnumerateArray().Select(s => new DictionarySense(
                 s.GetProperty("p").GetString()!,
                 s.GetProperty("g").EnumerateArray().Select(g => g.GetString()!).ToArray())).ToArray())).ToArray();
-        var forms = root.GetProperty("forms").EnumerateObject().Select(f => (f.Name, f.Value.GetString()!)).ToList();
+        // A form's word is a string, or an array when it is a form of several words.
+        var forms = root.GetProperty("forms").EnumerateObject()
+            .SelectMany(f => f.Value.ValueKind == JsonValueKind.Array
+                ? f.Value.EnumerateArray().Select(w => (f.Name, w.GetString()!))
+                : [(f.Name, f.Value.GetString()!)])
+            .ToList();
         return new UrduDictionary(entries, forms,
             root.TryGetProperty("source", out var source) ? source.GetString() ?? "" : "",
             root.TryGetProperty("license", out var license) ? license.GetString() ?? "" : "");
@@ -115,10 +124,18 @@ public sealed class UrduDictionary
             Add(_byUrdu, _urduKeys[i], i);
             if (_romanKeys[i].Length > 0) Add(_byRoman, _romanKeys[i], i);
         }
+        _isName = entries.Select(e => e.Senses.All(s => s.PartOfSpeech == "name" ||
+            s.Glosses.All(g => g.Length > 0 && char.IsUpper(g[0])))).ToArray();
         _formCount = new int[entries.Length];
         foreach (var (form, word) in forms)
-            if (_byUrdu.TryGetValue(UrduKey(word), out var index) && _forms.TryAdd(UrduKey(form), index[0]))
-                _formCount[index[0]]++;
+        {
+            if (!_byUrdu.TryGetValue(UrduKey(word), out var index)) continue;
+            string key = UrduKey(form);
+            if (!_forms.TryGetValue(key, out var words)) _forms[key] = words = [];
+            if (words.Contains(index[0])) continue;
+            words.Add(index[0]);
+            _formCount[index[0]]++;
+        }
 
         static void Add(Dictionary<string, List<int>> map, string key, int index)
         {
@@ -147,8 +164,13 @@ public sealed class UrduDictionary
         if (IsUrduScript(query))
         {
             string key = UrduKey(query);
-            if (_byUrdu.TryGetValue(key, out var exact)) Take(exact, DictionaryMatchKind.Urdu);
-            if (_forms.TryGetValue(key, out int lemma)) Take([lemma], DictionaryMatchKind.Urdu, query);
+            List<int> exact = _byUrdu.TryGetValue(key, out var found) ? found : [];
+            // The word itself, then the words it is a form of, before places and people of that name:
+            // "گیا" is first a form of جانا, then the city Gaya.
+            Take(exact.Where(i => !_isName[i]), DictionaryMatchKind.Urdu);
+            if (_forms.TryGetValue(key, out var lemmas))
+                Take(lemmas.OrderByDescending(i => _formCount[i]), DictionaryMatchKind.Urdu, query);
+            Take(exact, DictionaryMatchKind.Urdu);
             Take(StartingWith(_urduKeys, key), DictionaryMatchKind.Urdu);
             return results;
         }
@@ -182,7 +204,8 @@ public sealed class UrduDictionary
         Enumerable.Range(0, _romanKeys.Length)
             .Where(i => _romanKeys[i].Length > 0 && Math.Abs(_romanKeys[i].Length - key.Length) <= 1 &&
                         _romanKeys[i] != key && WithinOneEdit(_romanKeys[i], key))
-            .OrderBy(i => Math.Abs(_romanKeys[i].Length - key.Length))   // a changed letter first: "kia", "kya"
+            .OrderBy(i => _isName[i])
+            .ThenBy(i => Math.Abs(_romanKeys[i].Length - key.Length))   // a changed letter first: "kia", "kya"
             .ThenByDescending(i => _formCount[i])
             .ThenBy(i => _romanKeys[i].Length);
 
@@ -208,7 +231,7 @@ public sealed class UrduDictionary
                     // Each meaning lists close words: "house, home"; "to go, to leave".
                     bool exact = gloss.Split([',', ';'], StringSplitOptions.TrimEntries).Any(part => EnglishKey(part) == q);
                     int score = exact ? 0 : 200;
-                    if (sense.PartOfSpeech == "name") score += 60;   // countries and people after ordinary words
+                    if (_isName[i]) score += 60;   // countries and people after ordinary words
                     if (score < best) (best, bestOrder) = (score, order);
                 }
             if (best != int.MaxValue) found.Add((i, best, bestOrder));

@@ -109,6 +109,9 @@ else
                 <button class="btn" disabled="@string.IsNullOrWhiteSpace(_text)" title="Translates this text into English on the Translate tab"
                         @onclick="() => OnTranslate.InvokeAsync(_text)">English · ترجمہ</button>
             }
+            <button class="btn" disabled="@string.IsNullOrWhiteSpace(_text)"
+                    title="Select a word, or put the cursor in it, then press this to see its meaning in the Dictionary"
+                    @onclick="LookUpAsync">Meaning · معنی</button>
             <button class="btn" disabled="@(string.IsNullOrWhiteSpace(_text) || _improving is not null)" @onclick="ClearText">Clear</button>
             <button class="btn" disabled="@(string.IsNullOrWhiteSpace(_text) || _improving is not null || _fixing)"
                     title="Select a wrongly written word, then press this to teach Awaaz the right one"
@@ -188,6 +191,9 @@ else
 
     /// <summary>The user asked for the text in English.</summary>
     [Parameter] public EventCallback<string> OnTranslate { get; set; }
+
+    /// <summary>Shows a word of the text in the Dictionary tab.</summary>
+    [Parameter] public EventCallback<string> OnLookUp { get; set; }
 
     private string _text = string.Empty;
     // Each final utterance with its audio, so "more accurate" can read it again and fix its text in place.
@@ -832,6 +838,12 @@ else
     private string _fixHeard = string.Empty, _fixCorrect = string.Empty;
     private string? _fixError, _fixNote;
     private ElementReference _fixInput;
+
+    private async Task LookUpAsync()
+    {
+        string word = (await JS.InvokeAsync<string>("awaaz.selectedWord", _editor)).Trim();
+        await OnLookUp.InvokeAsync(word);
+    }
 
     private async Task StartWordFixAsync()
     {

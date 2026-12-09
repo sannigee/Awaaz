@@ -159,6 +159,15 @@
         Search();
     }
 
+    /// <summary>Looks up <paramref name="word"/> (from the Dictation tab), typed in the script it is written in.</summary>
+    public void LookUp(string word)
+    {
+        _query = word.Trim();
+        _urduInput = UrduDictionary.IsUrduScript(_query);
+        Search();
+        StateHasChanged();
+    }
+
     private const int MaxResults = 30;
 
     private void Search() => _results = _dictionary?.Search(_query, MaxResults) ?? [];

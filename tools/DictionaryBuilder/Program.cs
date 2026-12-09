@@ -19,7 +19,7 @@ if (args.Length != 2)
 
 var words = new List<Word>();
 var byWord = new Dictionary<string, Word>();
-var forms = new Dictionary<string, string>();          // inflected form -> word
+var forms = new Dictionary<string, List<string>>();    // inflected form -> its words ("کیا": کرنا…)
 var formOf = new List<(string Form, string Word)>();   // entries that are only a form of another word
 
 using (var input = OpenText(args[0]))
@@ -53,7 +53,7 @@ using (var input = OpenText(args[0]))
             var tags = f?["tags"]?.AsArray().Select(t => (string?)t).ToList() ?? [];
             string form = Clean((string?)f?["form"] ?? "");
             if (tags.Contains("romanization")) roman ??= ((string?)f!["form"])?.Trim();
-            else if (f?["source"] is not null && form.Length > 0 && form != word && IsUrdu(form)) forms.TryAdd(form, word);
+            else if (f?["source"] is not null && form.Length > 0 && form != word && IsUrdu(form)) AddForm(form, word);
         }
 
         if (glosses.Count == 0) continue;
@@ -70,12 +70,13 @@ using (var input = OpenText(args[0]))
     }
 }
 
-foreach (var (form, lemma) in formOf)
-    if (!byWord.ContainsKey(form) && byWord.ContainsKey(lemma)) forms.TryAdd(form, lemma);
-// Only forms whose word made it in, and that are not words themselves.
-var keptForms = forms.Where(f => byWord.ContainsKey(f.Value) && !byWord.ContainsKey(f.Key))
+foreach (var (form, lemma) in formOf) AddForm(form, lemma);
+// Only the words that made it in. A form can be a word itself too ("گیا": the city Gaya, and a form of جانا).
+var keptForms = forms
+    .Select(f => (f.Key, Words: f.Value.Where(byWord.ContainsKey).ToList()))
+    .Where(f => f.Words.Count > 0)
     .OrderBy(f => f.Key, StringComparer.Ordinal)
-    .ToDictionary(f => f.Key, f => f.Value);
+    .ToDictionary(f => f.Key, f => f.Words);
 
 var output = new JsonObject
 {
@@ -91,7 +92,10 @@ var output = new JsonObject
             ["g"] = new JsonArray(s.Glosses.Select(g => (JsonNode)JsonValue.Create(g)!).ToArray()),
         }).ToArray()),
     }).ToArray()),
-    ["forms"] = new JsonObject(keptForms.Select(f => KeyValuePair.Create(f.Key, (JsonNode?)JsonValue.Create(f.Value)))),
+    // One word as a string, several as an array.
+    ["forms"] = new JsonObject(keptForms.Select(f => KeyValuePair.Create(f.Key, f.Value.Count == 1
+        ? (JsonNode?)JsonValue.Create(f.Value[0])
+        : new JsonArray(f.Value.Select(w => (JsonNode)JsonValue.Create(w)!).ToArray())))),
 };
 
 var json = output.ToJsonString(new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
@@ -104,6 +108,13 @@ using (var writer = new StreamWriter(gz, new System.Text.UTF8Encoding(false)))
 Console.WriteLine($"{words.Count} words, {words.Sum(w => w.Senses.Count)} parts of speech, {keptForms.Count} inflected forms; " +
                   $"{json.Length / 1024} KB of JSON, {new FileInfo(args[1]).Length / 1024} KB written to {args[1]}");
 return 0;
+
+void AddForm(string form, string word)
+{
+    if (form == word) return;
+    if (!forms.TryGetValue(form, out var list)) forms[form] = list = [];
+    if (!list.Contains(word)) list.Add(word);
+}
 
 static StreamReader OpenText(string path)
 {

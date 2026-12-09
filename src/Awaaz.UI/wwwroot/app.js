@@ -10,6 +10,17 @@ window.awaaz = {
     focus(element) {
         if (element) element.focus();
     },
+    // The selected text of a textarea, or else the word the cursor is in.
+    selectedWord(element) {
+        if (!element) return "";
+        const text = element.value, start = element.selectionStart, end = element.selectionEnd;
+        if (end > start) return text.substring(start, end);
+        const stop = /[\s۔،؟.,?!;:"“”'()]/;
+        let from = start, to = start;
+        while (from > 0 && !stop.test(text[from - 1])) from--;
+        while (to < text.length && !stop.test(text[to])) to++;
+        return text.substring(from, to);
+    },
 
     // Tells the app when the cursor enters or leaves a field for Urdu text (marked data-keyboard="ur"),
     // so it can switch the keyboard to Urdu, and when the user moves on to a field for other text, which
