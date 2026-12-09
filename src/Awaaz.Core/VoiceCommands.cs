@@ -19,10 +19,14 @@ public static class VoiceCommands
     [
         // Longer phrases first, so "نیا پیراگراف" is not taken for something shorter.
         new(["نیا پیراگراف", "نیا پیرا گراف", "نیا پیرا"], ["new paragraph"], "\n\n", "\n\n"),
-        // Whisper sometimes writes the English loan words as one word ("فلسٹاپ" from Urdu fast in testing).
+        // Spellings seen in testing: Whisper writes the English loan words as one word ("فلسٹاپ"), and with a
+        // muffled microphone hears "full stop" as "پولٹ سٹاف" (Urdu fast) or "پول اسٹاف" (Urdu accurate). The
+        // accurate model also writes "سوالیہ نشان" as "سوالیاں نشان" or "سوال یا نشان"; without those, a mark
+        // written by Urdu fast disappeared when the accurate model corrected the sentence.
         new(["نئی لائن", "نئی سطر", "نیو لائن", "نیولائن"], ["new line"], "\n", "\n"),
-        new(["فل سٹاپ", "فل اسٹاپ", "فُل سٹاپ", "فُل اسٹاپ", "فل سٹاب", "فلسٹاپ", "فلاسٹاپ"], ["full stop", "period"], "۔", "."),
-        new(["سوالیہ نشان", "سوال کا نشان"], ["question mark"], "؟", "?"),
+        new(["فل سٹاپ", "فل اسٹاپ", "فُل سٹاپ", "فُل اسٹاپ", "فل سٹاب", "فلسٹاپ", "فلاسٹاپ", "فل سٹاف", "فل اسٹاف",
+             "پول سٹاپ", "پول اسٹاپ", "پول سٹاف", "پول اسٹاف", "پولٹ سٹاف", "پولٹ سٹاپ"], ["full stop", "period"], "۔", "."),
+        new(["سوالیہ نشان", "سوال کا نشان", "سوالیاں نشان", "سوالیا نشان", "سوال یا نشان"], ["question mark"], "؟", "?"),
         new(["کوما", "کومہ", "کاما", "کامہ"], ["comma"], "،", ","),
     ];
 
@@ -37,14 +41,18 @@ public static class VoiceCommands
 
     private static (Regex, string)[] Build(bool urdu) =>
         All.SelectMany(c => (urdu ? c.Urdu.Concat(c.English) : c.English)
-                .Select(phrase => (Pattern(phrase), urdu ? c.UrduMark : c.LatinMark)))
+                .Select(phrase => (Pattern(phrase, replacesMarkBefore: !c.UrduMark.StartsWith('\n')),
+                    urdu ? c.UrduMark : c.LatinMark)))
             .OrderByDescending(p => p.Item1.ToString().Length)
             .ToArray();
 
-    private static Regex Pattern(string phrase)
+    // A spoken mark also replaces a mark the model put just before the command ("ہوں، فل سٹاپ" is "ہوں۔", not
+    // "ہوں،۔"); a new line keeps it, since that ends the sentence.
+    private static Regex Pattern(string phrase, bool replacesMarkBefore)
     {
         var words = phrase.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Regex.Escape);
-        return new Regex(@"[ \t]*(?<![\p{L}\p{M}\p{N}])" + string.Join(@"\s+", words) + @"(?![\p{L}\p{M}\p{N}])" + StrayMarks,
+        return new Regex((replacesMarkBefore ? StrayMarks : @"[ \t]*") + @"(?<![\p{L}\p{M}\p{N}])" +
+            string.Join(@"\s+", words) + @"(?![\p{L}\p{M}\p{N}])" + StrayMarks,
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
