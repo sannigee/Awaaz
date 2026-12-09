@@ -36,6 +36,15 @@ public sealed class AppSettings
     /// <summary>Translate while the user types (after a short pause), instead of only when Translate is pressed.</summary>
     public bool TranslateLive { get; set; } = true;
 
+    /// <summary>
+    /// Online dictation: when the internet is there, each sentence is corrected by Gemini (the audio is sent to
+    /// Google) instead of the accurate model on this computer; without it, dictation stays fully offline.
+    /// </summary>
+    public bool OnlineDictation { get; set; }
+
+    /// <summary>The Gemini model for online dictation (see <see cref="OnlineSpeech.DefaultModel"/>).</summary>
+    public string GeminiModel { get; set; } = OnlineSpeech.DefaultModel;
+
     public int GpuDevice { get; set; }
 
     public double FontScale { get; set; } = 1.0;

@@ -32,7 +32,8 @@
 
     <main class="content">
         <section hidden="@(_active != "dictate")">
-            <DictationPage IsActive="@(_active == "dictate")" OnTranslate="TranslateDictation" OnLookUp="LookUpWord" />
+            <DictationPage IsActive="@(_active == "dictate")" OnTranslate="TranslateDictation" OnLookUp="LookUpWord"
+                           OnOpenSettings="@(() => SelectTab("settings"))" />
         </section>
         <section hidden="@(_active != "translate")">
             <TranslatePage @ref="_translatePage" IsActive="@(_active == "translate")" />

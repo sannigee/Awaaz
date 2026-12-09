@@ -69,6 +69,13 @@ public sealed class DiagnosticLog(string directory)
                $"speed={audioSeconds / Math.Max(0.01, time.TotalSeconds):F2}x text={text}");
     }
 
+    /// <summary>A free-form line in the last session's log (for example why reading online failed).</summary>
+    public void Note(string line)
+    {
+        if (_sessionDir is null) return;
+        Append(line);
+    }
+
     private void Append(string line)
     {
         lock (_lock)

@@ -135,6 +135,58 @@
 </div>
 
 <div class="card">
+    <h2>Online dictation <span class="urdu-inline">آن لائن</span></h2>
+    <p class="muted">
+        Awaaz works offline. With online dictation on and the internet there, each sentence is corrected by Google's
+        Gemini instead of the model on this computer: it understands unclear audio (a far or dull microphone) and
+        English words mixed into Urdu better. The audio of each sentence is then sent to Google. Without the
+        internet, or if Gemini has a problem, Awaaz corrects on this computer as before.
+    </p>
+    @if (Speech.Online.HasKey)
+    {
+        <label class="switch-row">
+            <input type="checkbox" checked="@Speech.Settings.OnlineDictation" @onchange="e => Speech.SetOnlineDictation(e.Value is true)" />
+            <span>
+                <strong>Use online dictation when connected</strong>
+                <span class="muted">The same as Offline · Online on the Dictation tab.</span>
+            </span>
+        </label>
+        <p class="muted small-print">A Gemini key is saved, encrypted for this Windows user. Model: @Speech.Settings.GeminiModel.</p>
+        <div class="toolbar">
+            <button class="btn" disabled="@_checkingKey" @onclick="CheckSavedKeyAsync">@(_checkingKey ? "Checking…" : "Check the key")</button>
+            <button class="btn" disabled="@_checkingKey" @onclick="RemoveKey">Remove the key</button>
+        </div>
+    }
+    else
+    {
+        <p class="small-print">
+            It needs your own Gemini API key, free from
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>
+            (sign in with a Google account, then Create API key).
+        </p>
+        <div class="toolbar">
+            <input type="password" class="key-input" placeholder="Paste the Gemini API key here" autocomplete="off" spellcheck="false"
+                   aria-label="Gemini API key" @bind="_newKey" @bind:event="oninput" />
+            <button class="btn primary" disabled="@(_checkingKey || string.IsNullOrWhiteSpace(_newKey))" @onclick="SaveKeyAsync">
+                @(_checkingKey ? "Checking…" : "Check and save")
+            </button>
+        </div>
+    }
+    @if (_keyNote is not null)
+    {
+        <p class="notice small-print">@_keyNote</p>
+    }
+    @if ((_keyProblem ?? Speech.Online.Problem) is { } keyProblem)
+    {
+        <p class="error small-print">@keyProblem</p>
+    }
+    <p class="muted small-print">
+        With a free key, Google may use what is sent to improve its products, and there is a limit per minute; when
+        it is reached, Awaaz corrects on this computer for a minute.
+    </p>
+</div>
+
+<div class="card">
     <h2>My words <span class="urdu-inline">میرے الفاظ</span></h2>
     <p class="muted">Words Awaaz keeps getting wrong, such as names. Whenever it writes the left one, it writes the right one
         instead. You can also teach a word from the Dictation tab: select it and press "Fix a word".</p>
@@ -234,14 +286,64 @@
 <div class="card">
     <h2>Privacy</h2>
     <p class="muted">
-        Your voice never leaves this computer. Speech is turned into text locally; the internet is used to
-        download models and, when you translate online, to send the text you translate to Google Translate.
-        Offline translation stays on this computer.
+        Speech is turned into text on this computer, and your voice stays here unless you turn on online
+        dictation: then the audio of each sentence is sent to Google's Gemini while the internet is there. The
+        internet is also used to download models and, when you translate online, to send the text you translate to
+        Google Translate. Offline translation stays on this computer.
     </p>
 </div>
 
 @code {
     [Parameter] public bool IsActive { get; set; }
+
+    // ---- Online dictation: the Gemini key ----
+    private string _newKey = string.Empty;
+    private bool _checkingKey;
+    private string? _keyNote, _keyProblem;
+
+    // The key is tried with a moment of silence before it is saved, so a wrong key is caught at once.
+    private async Task SaveKeyAsync()
+    {
+        _checkingKey = true;
+        _keyNote = _keyProblem = null;
+        var (problem, model) = await Speech.Online.CheckKeyAsync(_newKey, Speech.Settings.GeminiModel);
+        _checkingKey = false;
+        if (problem is not null)
+        {
+            _keyProblem = problem;
+            return;
+        }
+        Speech.SetGeminiKey(_newKey, model);
+        Speech.SetOnlineDictation(true);
+        _newKey = string.Empty;
+        _keyNote = "Checked and saved: Gemini works with this key. Online dictation is on.";
+    }
+
+    private async Task CheckSavedKeyAsync()
+    {
+        _checkingKey = true;
+        _keyNote = _keyProblem = null;
+        var (problem, model) = await Speech.Online.CheckSavedKeyAsync();
+        _checkingKey = false;
+        if (problem is not null)
+        {
+            _keyProblem = problem;
+            return;
+        }
+        if (model != Speech.Settings.GeminiModel)
+        {
+            Speech.Settings.GeminiModel = model;
+            Speech.SaveSettings();
+        }
+        _keyNote = "Gemini works with this key.";
+    }
+
+    private void RemoveKey()
+    {
+        Speech.SetGeminiKey(null);
+        _keyNote = "The key is removed; dictation is offline.";
+        _keyProblem = null;
+    }
 
     // The host app's <Version> (Awaaz.exe in the WPF host), so users can tell which release they run.
     private static readonly string? AppVersion =

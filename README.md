@@ -1,8 +1,9 @@
 # Awaaz · آواز
 
 **Offline Urdu speech-to-text for Windows.** You speak Urdu and Awaaz writes it as you talk. Speech recognition runs
-on your own computer: no internet connection, no cloud service, and your voice never leaves the machine. Only
-online translation, which can be switched off, sends text over the internet.
+on your own computer: no internet connection, no cloud service, and your voice stays on the machine. Only two
+optional features use the internet: online translation sends text, and online dictation (off unless you turn it on,
+with your own Gemini key) sends the audio of each sentence to be corrected more accurately.
 
 ![Dictation screen](docs/screenshots/dictation.png)
 
@@ -13,7 +14,15 @@ online translation, which can be switched off, sends text over the internet.
 - **Live Urdu dictation.** The words appear while you speak, and each sentence is written properly a second
   or two after you pause, on an ordinary laptop CPU.
 - **Fully offline.** Speech recognition runs locally with [Whisper](https://github.com/openai/whisper) models
-  through whisper.cpp. The internet is only used to download a model, and for online translation.
+  through whisper.cpp. The internet is only used to download a model, and for online translation and dictation
+  when you choose them.
+- **Online dictation, optional · آن لائن.** *Offline · Online* on the Dictation tab. Online, while the internet is
+  there, each sentence is corrected by Google's Gemini (with your own free API key from Google AI Studio, saved
+  encrypted for your Windows account) instead of the model on the computer: it understands unclear audio, such as
+  a microphone far from the mouth, and English words mixed into Urdu better. The text still appears at once from
+  the model on the computer. Without the internet, or when Gemini fails or its free limit is reached, the computer
+  corrects the sentence as before, and Gemini is tried again a little later. The audio of each sentence is sent to
+  Google, so it is off unless you turn it on.
 - **Picks a model to fit the computer.** Awaaz reads the graphics card memory and RAM and chooses a light,
   CPU-only Urdu model or a larger, more accurate one. In light mode the whole app uses about 330 MB of memory.
 - **Correct automatically while speaking.** Text appears at once from the fast model; a larger Urdu model then
@@ -179,6 +188,8 @@ some everyday phrases wrong.
 - **Whisper.net** (whisper.cpp) with **Vulkan** GPU support
 - **NAudio** for microphone capture
 - **Python** (PyTorch, whisper.cpp scripts) for model conversion and quantization
+- **Gemini API** (`gemini-flash-latest`, generateContent with the audio inline) for online dictation; the key is kept
+  with Windows data protection (DPAPI)
 - **Google Translate** for online translation; **ONNX Runtime** and **Microsoft.ML.Tokenizers** (SentencePiece) for
   offline translation
 - **Wiktionary** (CC BY-SA 4.0, extracted by [kaikki.org](https://kaikki.org/dictionary/Urdu/)) for the dictionary's

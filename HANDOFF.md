@@ -44,6 +44,10 @@ them itself into `%LOCALAPPDATA%\Awaaz\models` (no SHA-256 check in the app); ne
   - Dictionary tab (branch `dictionary`): offline Urdu–English word list, 7,880 words and 30,000 forms from
     English Wiktionary via kaikki.org (CC BY-SA 4.0), embedded in Awaaz.Core as `Data/ur-en.json.gz` (370 KB);
     `tools/DictionaryBuilder` rebuilds it. Searches Urdu (also inflected forms), loose Roman Urdu and English.
+  - Online dictation (branch `online-dictation`): Offline · Online on the Dictation tab; online, each sentence
+    is corrected by Gemini (`OnlineSpeech`, `gemini-flash-latest` via generateContent, the user's own key kept
+    with DPAPI in `%LOCALAPPDATA%\Awaaz\secrets`), else by the accurate model here; after an error Gemini is
+    paused 30-60 s. Tested with a wrong key (fallback works); not yet with a real key.
 - GitHub release v1.2.0 is still a pre-release; no 1.3.0 release yet. The user put the release on hold on
   2026-12-09 to finish the app first; `dist\release-1.3.0-url.txt` on the other PC opens a prefilled release page.
 
@@ -55,6 +59,9 @@ them itself into `%LOCALAPPDATA%\Awaaz\models` (no SHA-256 check in the app); ne
   a muffled "فل سٹاپ" as "پول اسٹاف"; those are now commands (d76423b). Still to test: typing into other apps,
   and the punctuation words with the microphone close.
 - Auto-correct on the charger and on battery is still to be measured.
+- The user's microphones on the other PC give poor audio (see above: almost nothing above 2-4 kHz, SNR 12-17 dB),
+  which is why they asked for online dictation. Next: the user adds a Gemini key in Settings and compares online
+  and offline on the same speech (the diagnostics log shows `model=gemini:<model>` per corrected passage).
 - On this PC (no strong graphics card), check that "Further accurate" downloads the q4_0 file from Hugging Face.
 - On the other PC (user csvde), the gitignored `dist\` folder holds the installer `Awaaz-Setup-1.3.0.exe` (rebuilt
   on 2026-12-09 after the translation model moved) and `release-notes-1.3.0.md` for the GitHub release. The

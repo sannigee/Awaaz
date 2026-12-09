@@ -37,6 +37,8 @@ public partial class App : Application
             (useGpu, gpuDevice, threads, gpuRuntime) =>
                 new WhisperSpeechRecognizer(useGpu, gpuDevice, threads) { LoadGpuRuntime = gpuRuntime });
         services.AddSingleton(WindowsDeviceInfo.Read());
+        services.AddSingleton<ISecretStore>(new DpapiSecretStore(Path.Combine(paths.Root, "secrets")));
+        services.AddSingleton(sp => new OnlineSpeech(new HttpClient(), sp.GetRequiredService<ISecretStore>()));
         services.AddSingleton<SpeechService>();
         services.AddSingleton<TranslatorFactory>((directory, threads) => new MarianTranslator(directory, threads));
         services.AddSingleton<IOnlineTranslator>(new GoogleTranslator(new HttpClient()));

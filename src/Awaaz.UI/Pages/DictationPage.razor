@@ -46,6 +46,32 @@ else
 
             <MicrophonePicker IsActive="@IsActive" Disabled="@(!idle)" />
 
+            <div class="field mode-field">
+                <span class="field-label">Dictation</span>
+                <div class="seg" role="group" aria-label="Offline or online dictation">
+                    <button type="button" class="seg-btn @(Speech.Settings.OnlineDictation ? null : "on")"
+                            title="Everything stays on this computer" @onclick="() => SetOnline(false)">Offline · آف لائن</button>
+                    <button type="button" class="seg-btn @(Speech.Settings.OnlineDictation ? "on" : null)"
+                            title="When the internet is there, Gemini corrects each sentence; the audio is sent to Google"
+                            @onclick="() => SetOnline(true)">Online · آن لائن</button>
+                </div>
+                @if (Speech.Settings.OnlineDictation)
+                {
+                    @if (!Speech.Online.HasKey)
+                    {
+                        <span class="error mic-problem">Needs a Gemini key: <button type="button" class="link-btn" @onclick="OnOpenSettings">add it in Settings</button></span>
+                    }
+                    else if (Speech.Online.Problem is { } problem)
+                    {
+                        <span class="error mic-problem">@problem Corrected on this computer meanwhile.</span>
+                    }
+                    else
+                    {
+                        <span class="muted mic-problem">Gemini corrects each sentence; the audio goes to Google.</span>
+                    }
+                }
+            </div>
+
             <button class="mic @(session.State == DictationState.Listening ? "on" : null)"
                     disabled="@(session.State == DictationState.Finishing || (_improving is not null && !_autoImproving))"
                     aria-label="@(idle ? "Start speaking" : "Stop")" @onclick="() => ToggleAsync()">
@@ -195,6 +221,16 @@ else
     /// <summary>Shows a word of the text in the Dictionary tab.</summary>
     [Parameter] public EventCallback<string> OnLookUp { get; set; }
 
+    /// <summary>Opens the Settings tab (to add the Gemini key for online dictation).</summary>
+    [Parameter] public EventCallback OnOpenSettings { get; set; }
+
+    private void SetOnline(bool online)
+    {
+        Speech.SetOnlineDictation(online);
+        // Offline again: the accurate model here corrects, so it is loaded ahead as before.
+        if (!online && AutoCorrects(Speech.SelectedLanguage.Code)) Speech.PrepareImprove(Speech.SelectedLanguage.Code, live: true);
+    }
+
     private string _text = string.Empty;
     // Each final utterance with its audio, so "more accurate" can read it again and fix its text in place.
     private readonly List<Piece> _pieces = [];
@@ -256,13 +292,14 @@ else
     {
         static string Short(SpeechModel m) => m.DisplayName.Split(" (")[0];
         string text = Short(Speech.WriterModel);
-        if (AutoCorrects(languageCode)) text += $", corrected by {Short(Speech.AccurateModelFor(languageCode, live: true))}";
+        if (AutoCorrects(languageCode))
+            text += Speech.OnlineCorrects(languageCode) ? ", corrected by Gemini (online)" : $", corrected by {Short(Speech.AccurateModelFor(languageCode, live: true))}";
         return $"{text} · {(Speech.Backend == "Vulkan" ? "GPU" : "CPU")}";
     }
 
     private string EngineTitle(string languageCode) =>
         AutoCorrects(languageCode)
-            ? $"{Speech.WriterModel.DisplayName} writes as you speak; {Speech.AccurateModelFor(languageCode, live: true).DisplayName} reads each sentence again with the ones before it and corrects it."
+            ? $"{Speech.WriterModel.DisplayName} writes as you speak; {(Speech.OnlineCorrects(languageCode) ? "Gemini (online)" : Speech.AccurateModelFor(languageCode, live: true).DisplayName)} reads each sentence again with the ones before it and corrects it."
             : $"{Speech.WriterModel.DisplayName} writes as you speak.";
 
     private async Task AutoCorrectLoopAsync()

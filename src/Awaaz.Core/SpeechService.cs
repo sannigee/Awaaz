@@ -43,7 +43,8 @@ public delegate ISpeechRecognizer RecognizerFactory(bool useGpu, int gpuDevice, 
 /// screen shares one loaded model.
 /// </summary>
 public sealed class SpeechService(
-    AppPaths paths, ModelStore models, IAudioRecorder recorder, RecognizerFactory createRecognizer, DeviceInfo device)
+    AppPaths paths, ModelStore models, IAudioRecorder recorder, RecognizerFactory createRecognizer, DeviceInfo device,
+    OnlineSpeech online)
 {
     /// <summary>Settings value meaning "pick the model that suits this computer and language".</summary>
     public const string AutoModelKey = "auto";
@@ -204,7 +205,8 @@ public sealed class SpeechService(
         _loadedKey = LoadKey;
         var corrector = AccurateModelFor(Settings.LanguageCode, live: true);
         _diagnostics.Description = $"model={WriterModel.Key} backend={_final.Backend} " +
-            $"draft={(preview is null ? "off" : DraftModel.Key)} corrects={(Settings.AutoCorrect && CanImprove(Settings.LanguageCode) ? corrector.Key : "off")}";
+            $"draft={(preview is null ? "off" : DraftModel.Key)} corrects={(!Settings.AutoCorrect || !CanImprove(Settings.LanguageCode) ? "off"
+                : OnlineCorrects(Settings.LanguageCode) ? $"gemini (online), here: {corrector.Key}" : corrector.Key)}";
         // When the draft shares the processor (or the very model) with the final text, it may only use time
         // the final model leaves idle.
         Session = new DictationSession(recorder, _final, preview, draftOnlyWhenIdle: preview == _final || _final.Backend != "Vulkan",
@@ -266,15 +268,52 @@ public sealed class SpeechService(
     /// <summary>The more accurate model for this language is not on this computer yet but can be downloaded.</summary>
     public bool ImproveNeedsDownload(string languageCode)
     {
+        if (OnlineCorrects(languageCode)) return false;
         var accurate = AccurateModelFor(languageCode);
         return !WritesWithAccurate(accurate) && !models.IsDownloaded(accurate) && accurate.CanDownload;
     }
 
-    /// <summary>Whether a more accurate model than the one writing the text is installed for this language.</summary>
-    public bool CanImprove(string languageCode)
+    /// <summary>Whether the text can be read again more accurately: online, or with a model installed here.</summary>
+    public bool CanImprove(string languageCode) => OnlineCorrects(languageCode) || CanImproveHere(languageCode);
+
+    // A more accurate model than the one writing the text is installed for this language.
+    private bool CanImproveHere(string languageCode)
     {
         var accurate = AccurateModelFor(languageCode);
         return !WritesWithAccurate(accurate) && models.IsDownloaded(accurate);
+    }
+
+    // ---- Online dictation (see OnlineSpeech) ----
+
+    public OnlineSpeech Online
+    {
+        get
+        {
+            online.Model = Settings.GeminiModel;
+            return online;
+        }
+    }
+
+    /// <summary>
+    /// Sentences are corrected online now: online dictation is on, a Gemini key is set, and reading online is not
+    /// paused after an error (no internet, the free limit reached). Otherwise the models on this computer do it.
+    /// </summary>
+    public bool OnlineCorrects(string languageCode) =>
+        Settings.OnlineDictation && languageCode != SpeechLanguage.AutoDetectCode && Online.Available;
+
+    public void SetOnlineDictation(bool on)
+    {
+        Settings.OnlineDictation = on;
+        SaveSettings();
+    }
+
+    /// <summary>Stores the Gemini key (null removes it) and the model it was checked with.</summary>
+    public void SetGeminiKey(string? key, string? model = null)
+    {
+        online.SetKey(key);
+        if (model is not null) Settings.GeminiModel = model;
+        if (key is null) Settings.OnlineDictation = false;
+        SaveSettings();
     }
 
     /// <summary>
@@ -282,12 +321,14 @@ public sealed class SpeechService(
     /// installed; downloading it (see <see cref="SpeechModel.UrduAccurateLight"/>) makes them faster.
     /// </summary>
     public bool CanSpeedUpCorrections(string languageCode) =>
-        CanImprove(languageCode) && AccurateModelFor(languageCode, live: true) == SpeechModel.UrduAccurate
+        CanImproveHere(languageCode) && AccurateModelFor(languageCode, live: true) == SpeechModel.UrduAccurate
         && !SelectedModel.IsUrduAccurate && !GpuEnabled && SpeechModel.UrduAccurateLight.CanDownload;
 
     /// <summary>
-    /// Reads each recorded utterance again with the accurate model (<paramref name="live"/>: the one for
-    /// corrections while dictating) and reports its new text. The model is unloaded a few minutes after use,
+    /// Reads each recorded utterance again and reports its new text: online with Gemini when online dictation
+    /// is on and works (see <see cref="OnlineCorrects"/>), otherwise, and for any passage that fails online, with
+    /// the accurate model on this computer (<paramref name="live"/>: the one for corrections while dictating).
+    /// A passage that can be read neither way is not reported. The model is unloaded a few minutes after use,
     /// so the app stays light the rest of the time.
     /// </summary>
     public async Task ImproveAsync(
@@ -296,34 +337,61 @@ public sealed class SpeechService(
     {
         if (utterances.Count == 0) return;
         var model = AccurateModelFor(utterances[0].Language, live);
+        bool here = CanImproveHere(utterances[0].Language);
         // The speed is shown as an estimate for "Further accurate", so only its own model's speed counts.
-        bool measure = model == AccurateModelFor(utterances[0].Language);
-        // Held while reading, so the model cannot be swapped for the other version halfway.
-        await _accurateLock.WaitAsync(cancellationToken);
+        bool measure = here && model == AccurateModelFor(utterances[0].Language);
+        bool locked = false;
+        ISpeechRecognizer? recognizer = null;
         try
         {
-            var recognizer = await LoadAccurateAsync(model, cancellationToken);
             for (int i = 0; i < utterances.Count; i++)
             {
                 var (samples, language) = utterances[i];
                 double seconds = samples.Length / (double)IAudioRecorder.SampleRate;
                 long started = System.Diagnostics.Stopwatch.GetTimestamp();
-                var text = new System.Text.StringBuilder();
-                // "Further accurate" is asked for and waited for, so it reads with the most accurate settings.
-                await foreach (string segment in recognizer.TranscribePassageAsync(samples, language, mostAccurate: !live, cancellationToken))
-                    text.Append(segment).Append(' ');
-                string better = TextCleanup.Clean(text.ToString()).Trim();
-                var took = DiagnosticLog.Since(started);
-                _diagnostics.Improved(i, utterances.Count, seconds, took, better, model.Key);
-                if (measure) Settings.ImproveSecondsPerSecond = took.TotalSeconds / Math.Max(1, seconds);
-                await improved(i, PolishText(better, language));
+                string? better = null;
+                if (OnlineCorrects(language))
+                {
+                    try
+                    {
+                        better = await Online.TranscribeAsync(samples, language, cancellationToken);
+                        _diagnostics.Improved(i, utterances.Count, seconds, DiagnosticLog.Since(started), better, "gemini:" + Online.Model);
+                    }
+                    catch (OnlineSpeechException ex)
+                    {
+                        _diagnostics.Note($"online {i + 1}/{utterances.Count} failed, read here instead: {ex.Message}");
+                    }
+                }
+                if (better is null && here)
+                {
+                    if (!locked)
+                    {
+                        // Held while reading, so the model cannot be swapped for the other version halfway.
+                        await _accurateLock.WaitAsync(cancellationToken);
+                        locked = true;
+                        recognizer = await LoadAccurateAsync(model, cancellationToken);
+                    }
+                    started = System.Diagnostics.Stopwatch.GetTimestamp();
+                    var text = new System.Text.StringBuilder();
+                    // "Further accurate" is asked for and waited for, so it reads with the most accurate settings.
+                    await foreach (string segment in recognizer!.TranscribePassageAsync(samples, language, mostAccurate: !live, cancellationToken))
+                        text.Append(segment).Append(' ');
+                    better = TextCleanup.Clean(text.ToString()).Trim();
+                    var took = DiagnosticLog.Since(started);
+                    _diagnostics.Improved(i, utterances.Count, seconds, took, better, model.Key);
+                    if (measure) Settings.ImproveSecondsPerSecond = took.TotalSeconds / Math.Max(1, seconds);
+                }
+                if (better is not null) await improved(i, PolishText(better, language));
             }
-            if (measure) SaveSettings();
+            if (measure && locked) SaveSettings();
         }
         finally
         {
-            _accurateLock.Release();
-            ScheduleAccurateUnload();
+            if (locked)
+            {
+                _accurateLock.Release();
+                ScheduleAccurateUnload();
+            }
         }
     }
 
@@ -337,7 +405,8 @@ public sealed class SpeechService(
     /// </summary>
     public void PrepareImprove(string languageCode, bool live = false)
     {
-        if (!CanImprove(languageCode)) return;
+        // Online the large model is only loaded if a sentence cannot be read online, which saves about 1 GB.
+        if (!CanImproveHere(languageCode) || OnlineCorrects(languageCode)) return;
         var model = AccurateModelFor(languageCode, live);
         _ = Task.Run(async () =>
         {
