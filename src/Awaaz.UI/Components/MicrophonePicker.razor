@@ -35,6 +35,16 @@
     {
         <span class="error mic-problem">Sounds muffled (far away or covered), so words get mixed up. Move it close to your mouth, or choose another.</span>
     }
+    @if (_sound is MicrophoneSound.Silent or MicrophoneSound.CutsOut && Others.Count > 0)
+    {
+        <span class="mic-switch">
+            @foreach (var other in Others)
+            {
+                <button type="button" class="btn small" disabled="@Disabled" title="Record from this microphone from now on"
+                        @onclick="() => Use(other.Name)">Use @Label(other.Name)</button>
+            }
+        </span>
+    }
     @if (_problem is not null)
     {
         <span class="error mic-problem">@_problem</span>
@@ -62,6 +72,19 @@
 
     // The chosen microphone when it is not plugged in now.
     private string? Missing => Speech.Settings.Microphone is { } chosen && _microphones.All(m => m.Name != chosen) ? chosen : null;
+
+    // The microphone in use: the chosen one if it is plugged in, otherwise the Windows default.
+    private string? InUse => Speech.Settings.Microphone is { } chosen && Missing is null ? chosen : Default?.Name;
+
+    // Other plugged-in microphones, offered with one click when the one in use hears nothing or cuts out (a
+    // headset as the Windows default can send silence while a USB microphone works).
+    private List<Microphone> Others => _microphones.Where(m => m.Name != InUse).Take(3).ToList();
+
+    private void Use(string name)
+    {
+        OnChanged(new ChangeEventArgs { Value = name });
+        _sound = MicrophoneSound.Unknown;   // the new one is judged afresh
+    }
 
     // Windows names most of them "Microphone (make and model)"; the make and model are what tell them apart,
     // and are what Windows Settings shows under each.
