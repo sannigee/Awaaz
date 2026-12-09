@@ -83,9 +83,10 @@ public sealed record TranslationModel(string Key, string DisplayName, string Dir
     public const string SourcePiecesFile = "source.spm";
     public const string VocabularyFile = "vocab.json";
 
-    // An int8 ONNX export of Helsinki-NLP/opus-mt-ur-en (OPUS-MT, Apache-2.0), made by a third party for
-    // Transformers.js. Pinned to one commit, so the files cannot change under the app.
-    private const string OpusMtUrEn = "https://huggingface.co/fintutto/opus-mt-ur-en/resolve/034699e40224e00356cbacc7497472ed6c1082eb/";
+    // An int8 ONNX export of Helsinki-NLP/opus-mt-ur-en (OPUS-MT, Apache-2.0), made by a third party
+    // (fintutto/opus-mt-ur-en, commit 034699e) and copied unchanged to Awaaz's own Hugging Face repo, so the app
+    // does not depend on theirs. Pinned to one commit, so the files cannot change under the app.
+    private const string OpusMtUrEn = "https://huggingface.co/MSohailNawaz/awaaz-opus-mt-ur-en/resolve/740e9f0b90fc00ad736c566090e9f04c88f8a3ca/";
 
     /// <summary>
     /// Urdu to English, OPUS-MT (Marian, 77M parameters). About 0.1-0.3 s per sentence on a laptop CPU and
@@ -94,8 +95,8 @@ public sealed record TranslationModel(string Key, string DisplayName, string Dir
     public static readonly TranslationModel UrduToEnglish = new(
         "opus-mt-ur-en", "Urdu → English (OPUS-MT)", "opus-mt-ur-en",
         [
-            new(EncoderFile, OpusMtUrEn + "onnx/encoder_model_quantized.onnx", 51_376_030),
-            new(DecoderFile, OpusMtUrEn + "onnx/decoder_model_merged_quantized.onnx", 90_745_525),
+            new(EncoderFile, OpusMtUrEn + EncoderFile, 51_376_030),
+            new(DecoderFile, OpusMtUrEn + DecoderFile, 90_745_525),
             new(SourcePiecesFile, OpusMtUrEn + "source.spm", 847_832),
             new(VocabularyFile, OpusMtUrEn + "vocab.json", 2_031_496),
         ]);

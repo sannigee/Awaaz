@@ -161,7 +161,9 @@ on FLEURS, because it is only available on request and for non-commercial use.
 Online translation uses Google Translate through its free web endpoint, which needs no account but is unofficial,
 so Google may limit or change it. Offline translation uses
 [Helsinki-NLP/opus-mt-ur-en](https://huggingface.co/Helsinki-NLP/opus-mt-ur-en) (OPUS-MT, Apache-2.0) in an int8 ONNX
-export, run with ONNX Runtime. It is good on plain and news-like sentences and gets
+export, run with ONNX Runtime and hosted in
+[MSohailNawaz/awaaz-opus-mt-ur-en](https://huggingface.co/MSohailNawaz/awaaz-opus-mt-ur-en). It is good on plain and
+news-like sentences and gets
 some everyday phrases wrong.
 
 ## Tech stack
@@ -243,8 +245,9 @@ strong graphics card download.~~ Done: it is there, the same file that was teste
 
 - ~~Urdu → English translation~~ Done: online both ways (Google Translate), offline Urdu → English (OPUS-MT).
   Next: the official Google Cloud Translation API (with a key) for the released app, since the free endpoint is
-  unofficial; a more accurate offline model that also does English → Urdu (IndicTrans2, MIT, is a candidate); and
-  copying the offline model files to Awaaz's own Hugging Face repo
+  unofficial; and a more accurate offline model that also does English → Urdu (IndicTrans2, MIT, is a candidate).
+  The offline model files are now downloaded from Awaaz's own Hugging Face repo,
+  [MSohailNawaz/awaaz-opus-mt-ur-en](https://huggingface.co/MSohailNawaz/awaaz-opus-mt-ur-en).
 - English–Urdu dictionary
 - Android app (.NET MAUI), reusing the existing UI library
 - A signed installer, so Windows SmartScreen does not warn on install

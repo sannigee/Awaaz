@@ -27,10 +27,14 @@ them itself into `%LOCALAPPDATA%\Awaaz\models` (no SHA-256 check in the app); ne
   re-quantizing here with ggml's q4_0 reference gives the same size but a different hash.
 - Conversion tooling on this PC: `C:\Users\sanig\awconv` (venv, `convert-h5-to-ggml.py`, `merge_lora.py`,
   `quantize_q8.py`, `quantize_q4.py`). Re-converting the merged model reproduces the published q8_0 byte for byte.
+- The model card lists all three files with the FLEURS comparison and SHA-256s (updated 2026-12-08).
+- Offline translation (OPUS-MT ur→en, int8 ONNX, 4 files, 139 MB) comes from Awaaz's own repo
+  https://huggingface.co/MSohailNawaz/awaaz-opus-mt-ur-en, pinned in `Translation.cs` to commit 740e9f0: an unchanged
+  copy of fintutto/opus-mt-ur-en (commit 034699e), so the app no longer depends on that third-party repo.
 
-## State (2026-12-08)
-- Last code commit d652114, version 1.3.0, builds clean. Version lives in `src/Awaaz.Desktop/Awaaz.Desktop.csproj` and
-  `installer/Awaaz.iss`; keep both in step.
+## State (2026-12-09)
+- Version 1.3.0, builds clean. Version lives in `src/Awaaz.Desktop/Awaaz.Desktop.csproj` and `installer/Awaaz.iss`;
+  keep both in step. Settings > About shows it.
 - Built:
   - live dictation with Urdu fast, auto-corrected by the accurate model, and "Further accurate" (runs by itself
     when speaking stops)
@@ -43,13 +47,12 @@ them itself into `%LOCALAPPDATA%\Awaaz\models` (no SHA-256 check in the app); ne
 - The user still has to test with the real microphone: typing into other apps, how the voice punctuation
   phrases are spelled, and auto-correct on the charger. Then promote the release from pre-release.
 - On this PC (no strong graphics card), check that "Further accurate" downloads the q4_0 file from Hugging Face.
-- The Hugging Face model card (its README) still lists only the two q8_0 files. A new card with the q4_0 row, the
-  FLEURS comparison and its SHA-256 was drafted on 2026-12-08; the user uploads it.
-- On the other PC (user csvde), the gitignored `dist\` folder holds the tested installer `Awaaz-Setup-1.3.0.exe`
-  (built from d652114; the code has not changed since), `release-notes-1.3.0.md` for the GitHub release and
-  `huggingface-model-card.md` (that new card).
-- The user should revoke the Hugging Face token "AwaazApp" that was pasted into a chat on 2026-11-29.
-- Not tested: Urdu Sukhan (gated, non-commercial). No code license chosen yet.
+- On the other PC (user csvde), the gitignored `dist\` folder holds the installer `Awaaz-Setup-1.3.0.exe` (rebuilt
+  on 2026-12-09 after the translation model moved) and `release-notes-1.3.0.md` for the GitHub release. The
+  release is made there: attaching the installer needs that file.
+- The old Hugging Face token "AwaazApp" was revoked on 2026-12-09; `hf` on this PC needs a new login.
+- Not tested: Urdu Sukhan (gated, non-commercial). No code license for now (the user decided on 2026-12-09 to
+  leave it; MIT is the option discussed).
 
 ## Rules and decisions
 - Commit, push or release only when the user asks in that session. Repo-local git identity: Sohail Nawaz

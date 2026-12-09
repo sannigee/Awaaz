@@ -225,18 +225,27 @@
     <h2>About</h2>
     <p><strong>Awaaz</strong> <span class="urdu-inline">آواز</span>, made by <strong>Sohail</strong>.</p>
     <p class="muted">Speak in Urdu or another language and Awaaz writes it down, fully offline.</p>
+    @if (AppVersion is not null)
+    {
+        <p class="muted small-print">Version @AppVersion</p>
+    }
 </div>
 
 <div class="card">
     <h2>Privacy</h2>
     <p class="muted">
-        Your voice never leaves this computer. Speech is turned into text locally; the internet is only used
-        to download a model.
+        Your voice never leaves this computer. Speech is turned into text locally; the internet is used to
+        download models and, when you translate online, to send the text you translate to Google Translate.
+        Offline translation stays on this computer.
     </p>
 </div>
 
 @code {
     [Parameter] public bool IsActive { get; set; }
+
+    // The host app's <Version> (Awaaz.exe in the WPF host), so users can tell which release they run.
+    private static readonly string? AppVersion =
+        System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3);
 
     // "My words" are words of the dictation language; for Urdu the Urdu keyboard comes up (see App.razor).
     private string? Keyboard => Speech.Settings.LanguageCode == SpeechLanguage.Urdu.Code ? "ur" : null;
