@@ -1,7 +1,12 @@
 @* Dictionary tab: the offline Urdu–English word list (UrduDictionary, from English Wiktionary). One search field
-   takes an Urdu word (or a form of it), Roman Urdu or an English word; results show as the user types. A word
-   that is not in the list can be sent to the Translate tab. *@
+   takes an Urdu word (or a form of it), Roman Urdu or an English word; results show as the user types. The answer
+   comes first in plain words ("simple" in Urdu: سادہ · یکتا…), with the online translation beside it when online
+   translation is on; then each word with the meaning that matched first. A word that is not in the list can be
+   sent to the Translate tab. *@
+@implements IDisposable
 @inject IJSRuntime JS
+@inject SpeechService Speech
+@inject TranslationService Translation
 
 <div class="dictionary">
     <div class="dict-search">
@@ -30,66 +35,123 @@
     {
         <p class="muted">Loading the word list…</p>
     }
-    else if (_query.Trim().Length == 0)
+    else if (Query.Length == 0)
     {
         <div class="card">
             <h2>Dictionary <span class="urdu-inline">لغت</span></h2>
             <p class="muted">
-                Look up a word without the internet: type an Urdu word for its meaning in English (forms like
-                <span lang="ur" class="urdu-inline">باپوں</span> find <span lang="ur" class="urdu-inline">باپ</span>),
-                or an English word, or Urdu in English letters (<em>pani</em>, <em>baap</em>, <em>shukriya</em>), for the Urdu word.
+                Look up a word without the internet: type an English word for the Urdu words that mean it
+                (<em>simple</em> → <span lang="ur" class="urdu-inline">سادہ</span>), an Urdu word for its meaning in English
+                (forms like <span lang="ur" class="urdu-inline">باپوں</span> find <span lang="ur" class="urdu-inline">باپ</span>),
+                or Urdu in English letters (<em>pani</em>, <em>baap</em>, <em>shukriya</em>).
             </p>
-        </div>
-    }
-    else if (_results.Count == 0)
-    {
-        <div class="card">
-            <p>No word found for “@_query.Trim()”.</p>
-            <p class="muted small-print">
-                The word list has @_dictionary.Count.ToString("N0") common words. Sentences and rarer words are better
-                translated.
-            </p>
-            <button class="btn" @onclick="TranslateQueryAsync">Translate it · ترجمہ کریں</button>
         </div>
     }
     else
     {
-        <p class="muted small-print dict-count">@ResultsText</p>
-        <div class="dict-results">
-            @foreach (var match in _results)
+        <section class="dict-answer" aria-live="polite">
+            @* bdi keeps the quotes round an Urdu word the right way in this left-to-right line. *@
+            <div class="dict-answer-label">“<bdi>@Query</bdi>” @AnswerLabel</div>
+            @if (_results.Count > 0)
             {
-                var entry = match.Entry;
-                <article class="dict-entry">
-                    <div class="dict-head">
-                        <span class="dict-urdu" lang="ur" dir="rtl">@entry.Urdu</span>
-                        @if (entry.Roman is not null)
+                @if (UrduQuery)
+                {
+                    <div class="dict-answer-english">@EnglishAnswer</div>
+                }
+                else
+                {
+                    <div class="dict-answer-words">
+                        @foreach (var entry in AnswerWords)
                         {
-                            <span class="dict-roman">@entry.Roman</span>
+                            <button type="button" class="dict-chip" title="Copy @entry.Urdu" @onclick="() => CopyAsync(entry.Urdu)">
+                                <span class="dict-chip-urdu" lang="ur">@entry.Urdu</span>
+                                <span class="dict-chip-roman">@(_copied == entry.Urdu ? "copied" : entry.Roman)</span>
+                            </button>
                         }
-                        <button type="button" class="btn small dict-copy" @onclick="() => CopyAsync(entry.Urdu)">
-                            @(_copied == entry.Urdu ? "Copied" : "Copy")
-                        </button>
                     </div>
-                    @if (match.Form is not null)
-                    {
-                        <p class="muted small-print">
-                            <span lang="ur" class="urdu-inline">@match.Form</span> is a form of this word.
-                        </p>
-                    }
-                    @foreach (var sense in entry.Senses)
-                    {
-                        <p class="dict-sense"><span class="dict-pos">@sense.PartOfSpeechName</span> @string.Join("; ", sense.Glosses)</p>
-                    }
-                </article>
+                }
             }
-        </div>
+            else
+            {
+                <div class="muted">Not in the word list (@_dictionary.Count.ToString("N0") common words).</div>
+            }
+            @if (_online is { } online)
+            {
+                <div class="dict-online">
+                    <span class="muted">@Translation.OnlineName:</span>
+                    <span class="@(UrduQuery ? null : "dict-online-urdu")" lang="@(UrduQuery ? "en" : "ur")">@online</span>
+                </div>
+            }
+            else if (_onlineWaiting)
+            {
+                <div class="dict-online muted">@Translation.OnlineName…</div>
+            }
+            @if (_results.Count == 0 || _online is null)
+            {
+                <button class="btn small dict-translate" @onclick="TranslateQueryAsync">Translate it on the Translate tab · ترجمہ</button>
+            }
+        </section>
+
+        @if (_results.Count > 0)
+        {
+            <p class="muted small-print dict-count">@ResultsText</p>
+            <div class="dict-results">
+                @foreach (var match in _results)
+                {
+                    var entry = match.Entry;
+                    var senses = OrderedSenses(match);
+                    <article class="dict-entry">
+                        <div class="dict-head">
+                            <span class="dict-urdu" lang="ur" dir="rtl">@entry.Urdu</span>
+                            @if (entry.Roman is not null)
+                            {
+                                <span class="dict-roman">@entry.Roman</span>
+                            }
+                            <button type="button" class="btn small dict-copy" @onclick="() => CopyAsync(entry.Urdu)">
+                                @(_copied == entry.Urdu ? "Copied" : "Copy")
+                            </button>
+                        </div>
+                        @if (match.Form is not null)
+                        {
+                            <p class="muted small-print">
+                                <span lang="ur" class="urdu-inline">@match.Form</span> is a form of this word.
+                            </p>
+                        }
+                        @foreach (var (sense, matched) in senses)
+                        {
+                            <p class="dict-sense @(matched ? null : "dict-other")">
+                                <span class="dict-pos">@sense.PartOfSpeechName</span>
+                                @for (int g = 0; g < sense.Glosses.Count; g++)
+                                {
+                                    @if (g > 0)
+                                    {
+                                        <span>; </span>
+                                    }
+                                    @foreach (var (text, hit) in Highlight(sense.Glosses[g], match.Kind))
+                                    {
+                                        @if (hit)
+                                        {
+                                            <mark class="dict-hit">@text</mark>
+                                        }
+                                        else
+                                        {
+                                            @text
+                                        }
+                                    }
+                                }
+                            </p>
+                        }
+                    </article>
+                }
+            </div>
+        }
     }
 
     @if (_dictionary is not null)
     {
         <p class="muted small-print dict-credit">
-            @_dictionary.Count.ToString("N0") Urdu words from English Wiktionary (CC BY-SA 4.0), extracted by kaikki.org.
-            Works offline.
+            @_dictionary.Count.ToString("N0") Urdu words from English Wiktionary (CC BY-SA 4.0), extracted by kaikki.org;
+            works offline. When online translation is on (Translate tab), the word is also sent to @Translation.OnlineName.
         </p>
     }
 </div>
@@ -100,6 +162,8 @@
     /// <summary>Sends a word that is not in the list to the Translate tab (text, and whether it is Urdu).</summary>
     [Parameter] public EventCallback<(string Text, bool Urdu)> OnTranslate { get; set; }
 
+    private const int MaxResults = 30;
+
     private UrduDictionary? _dictionary;
     private string? _error;
     private string _query = string.Empty;
@@ -109,22 +173,82 @@
     private ElementReference _input;
     private bool _focusPending;
 
+    // The online translation of the word, asked for a moment after the user stops typing.
+    private string? _online;
+    private bool _onlineWaiting;
+    private CancellationTokenSource? _onlineRequest;
+
+    private string Query => _query.Trim();
+
+    private bool UrduQuery => UrduDictionary.IsUrduScript(Query);
+
     // The field is an Urdu field (keyboard switched to Urdu, right to left, Nastaliq) only when the user chose
     // to type Urdu; otherwise its direction follows what is typed.
     private Dictionary<string, object> InputAttributes => _urduInput
         ? new() { ["class"] = "dict-input nastaliq", ["dir"] = "rtl", ["lang"] = "ur", ["data-keyboard"] = "ur" }
         : new() { ["class"] = "dict-input", ["dir"] = "auto", ["lang"] = "en" };
 
+    // Follows the query in quotes: "“simple” in Urdu".
+    private string AnswerLabel =>
+        UrduQuery ? "in English"
+        : _results.Count > 0 && _results[0].Kind == DictionaryMatchKind.Roman ? "in Urdu script · اردو میں"
+        : "in Urdu · اردو میں";
+
+    // The Urdu words that answer an English or Roman Urdu query: the best few, in the order found.
+    private IEnumerable<DictionaryEntry> AnswerWords => _results.Take(4).Select(r => r.Entry).DistinctBy(e => e.Urdu);
+
+    // The main meanings of the word an Urdu query found: its first meanings, shortest first in the list.
+    private string EnglishAnswer
+    {
+        get
+        {
+            var glosses = _results[0].Entry.Senses.SelectMany(s => s.Glosses).Take(3).ToList();
+            return string.Join("; ", glosses);
+        }
+    }
+
     private string ResultsText
     {
         get
         {
-            string count = _results.Count == 1 ? "1 word"
-                : _results.Count >= MaxResults ? $"The {MaxResults} closest words" : $"{_results.Count} words";
-            return _results.All(r => r.Kind == DictionaryMatchKind.English) ? $"{count} with this meaning"
-                : _results[0].Kind == DictionaryMatchKind.Roman ? $"{count} · Roman Urdu spellings are matched loosely"
-                : count;
+            string count = _results.Count == 1 ? "1 word" : _results.Count >= MaxResults ? $"The {MaxResults} closest words" : $"{_results.Count} words";
+            return _results[0].Kind switch
+            {
+                DictionaryMatchKind.English => $"{count}, most common first. The meaning that matched is marked.",
+                DictionaryMatchKind.Roman => $"{count}. Roman Urdu spellings are matched loosely.",
+                _ => count,
+            };
         }
+    }
+
+    // For an English search, the meanings that matched come first; the others are shown fainter after them.
+    private List<(DictionarySense Sense, bool Matched)> OrderedSenses(DictionaryMatch match)
+    {
+        if (match.Kind != DictionaryMatchKind.English)
+            return match.Entry.Senses.Select(s => (s, true)).ToList();
+        var pattern = UrduDictionary.EnglishPattern(Query);
+        return match.Entry.Senses
+            .Select(s => (s, s.Glosses.Any(pattern.IsMatch)))
+            .OrderByDescending(x => x.Item2)
+            .ToList();
+    }
+
+    // The searched English word marked in a meaning ("plain, [simple]").
+    private IEnumerable<(string Text, bool Hit)> Highlight(string gloss, DictionaryMatchKind kind)
+    {
+        if (kind != DictionaryMatchKind.English)
+        {
+            yield return (gloss, false);
+            yield break;
+        }
+        int at = 0;
+        foreach (System.Text.RegularExpressions.Match m in UrduDictionary.EnglishPattern(Query).Matches(gloss))
+        {
+            if (m.Index > at) yield return (gloss[at..m.Index], false);
+            yield return (m.Value, true);
+            at = m.Index + m.Length;
+        }
+        if (at < gloss.Length) yield return (gloss[at..], false);
     }
 
     protected override async Task OnParametersSetAsync()
@@ -168,9 +292,43 @@
         StateHasChanged();
     }
 
-    private const int MaxResults = 30;
+    private void Search()
+    {
+        _results = _dictionary?.Search(_query, MaxResults) ?? [];
+        _ = AskOnlineAsync(Query);
+    }
 
-    private void Search() => _results = _dictionary?.Search(_query, MaxResults) ?? [];
+    // Only when online translation is on (the Translate tab's choice), for a word or short phrase, and once the
+    // user has stopped typing for a moment; the answer is shown only if it came from the online service.
+    private async Task AskOnlineAsync(string query)
+    {
+        _onlineRequest?.Cancel();
+        _online = null;
+        _onlineWaiting = false;
+        if (query.Length == 0 || query.Length > 60 || !Speech.Settings.TranslateOnline) return;
+        var request = _onlineRequest = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(600, request.Token);
+            _onlineWaiting = true;
+            StateHasChanged();
+            var direction = UrduDictionary.IsUrduScript(query) ? TranslationDirection.UrduToEnglish : TranslationDirection.EnglishToUrdu;
+            var result = await Translation.TranslateAsync(query, direction, useOnline: true, progress: null, request.Token);
+            if (request.IsCancellationRequested) return;
+            string text = result.Text.Trim();
+            _online = result.Online && text.Length > 0 && !string.Equals(text, query, StringComparison.OrdinalIgnoreCase) ? text : null;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception)
+        {
+            _online = null;   // no internet, or the service refused: the word list still answers
+        }
+        _onlineWaiting = false;
+        StateHasChanged();
+    }
 
     private async Task SwitchKeyboardAsync()
     {
@@ -187,9 +345,14 @@
         _copied = urdu;
         StateHasChanged();
         await Task.Delay(1500);
-        if (_copied == urdu) _copied = null;
+        if (_copied == urdu)
+        {
+            _copied = null;
+            StateHasChanged();
+        }
     }
 
-    private Task TranslateQueryAsync() =>
-        OnTranslate.InvokeAsync((_query.Trim(), UrduDictionary.IsUrduScript(_query)));
+    private Task TranslateQueryAsync() => OnTranslate.InvokeAsync((Query, UrduQuery));
+
+    public void Dispose() => _onlineRequest?.Cancel();
 }

@@ -7,7 +7,11 @@ using System.Text.RegularExpressions;
 namespace Awaaz.Core;
 
 /// <summary>An Urdu word with its romanization and its meanings in English.</summary>
-public sealed record DictionaryEntry(string Urdu, string? Roman, IReadOnlyList<DictionarySense> Senses);
+/// <param name="Commonness">
+/// How common the word is in Urdu text: a log probability from the offline translation model's word pieces
+/// (پانی -7.8, آب -11.4, نیر -19.4); higher is more common.
+/// </param>
+public sealed record DictionaryEntry(string Urdu, string? Roman, IReadOnlyList<DictionarySense> Senses, double Commonness = -30);
 
 /// <summary>The meanings of a word as one part of speech ("noun", "verb"…).</summary>
 public sealed record DictionarySense(string PartOfSpeech, IReadOnlyList<string> Glosses)
@@ -66,10 +70,6 @@ public sealed class UrduDictionary
     private readonly Dictionary<string, List<int>> _byRoman = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<int>> _forms = new(StringComparer.Ordinal);
 
-    // Inflected forms listed per word. Everyday words have declension or conjugation tables ("پانیوں", "باپوں"),
-    // rare and literary ones mostly not, so among equal matches this puts "پانی" before "آب" for "water".
-    private readonly int[] _formCount;
-
     // Places and people. Wiktionary tags some as nouns ("گیا": "Gaya (a city in Bihar, India)"), but their
     // meanings start with a capital letter, unlike ordinary words ("water", "to go").
     private readonly bool[] _isName;
@@ -98,7 +98,8 @@ public sealed class UrduDictionary
             w.TryGetProperty("r", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null,
             w.GetProperty("s").EnumerateArray().Select(s => new DictionarySense(
                 s.GetProperty("p").GetString()!,
-                s.GetProperty("g").EnumerateArray().Select(g => g.GetString()!).ToArray())).ToArray())).ToArray();
+                s.GetProperty("g").EnumerateArray().Select(g => g.GetString()!).ToArray())).ToArray(),
+            w.TryGetProperty("f", out var f) && f.ValueKind == JsonValueKind.Number ? f.GetDouble() : -30)).ToArray();
         // A form's word is a string, or an array when it is a form of several words.
         var forms = root.GetProperty("forms").EnumerateObject()
             .SelectMany(f => f.Value.ValueKind == JsonValueKind.Array
@@ -126,15 +127,12 @@ public sealed class UrduDictionary
         }
         _isName = entries.Select(e => e.Senses.All(s => s.PartOfSpeech == "name" ||
             s.Glosses.All(g => g.Length > 0 && char.IsUpper(g[0])))).ToArray();
-        _formCount = new int[entries.Length];
         foreach (var (form, word) in forms)
         {
             if (!_byUrdu.TryGetValue(UrduKey(word), out var index)) continue;
             string key = UrduKey(form);
             if (!_forms.TryGetValue(key, out var words)) _forms[key] = words = [];
-            if (words.Contains(index[0])) continue;
-            words.Add(index[0]);
-            _formCount[index[0]]++;
+            if (!words.Contains(index[0])) words.Add(index[0]);
         }
 
         static void Add(Dictionary<string, List<int>> map, string key, int index)
@@ -167,9 +165,9 @@ public sealed class UrduDictionary
             List<int> exact = _byUrdu.TryGetValue(key, out var found) ? found : [];
             // The word itself, then the words it is a form of, before places and people of that name:
             // "گیا" is first a form of جانا, then the city Gaya.
-            Take(exact.Where(i => !_isName[i]), DictionaryMatchKind.Urdu);
+            Take(exact.Where(i => !_isName[i]).OrderByDescending(i => _entries[i].Commonness), DictionaryMatchKind.Urdu);
             if (_forms.TryGetValue(key, out var lemmas))
-                Take(lemmas.OrderByDescending(i => _formCount[i]), DictionaryMatchKind.Urdu, query);
+                Take(lemmas.OrderByDescending(i => _entries[i].Commonness), DictionaryMatchKind.Urdu, query);
             Take(exact, DictionaryMatchKind.Urdu);
             Take(StartingWith(_urduKeys, key), DictionaryMatchKind.Urdu);
             return results;
@@ -181,9 +179,10 @@ public sealed class UrduDictionary
         _byRoman.TryGetValue(roman, out var romanExact);
         // "bat" is both Urdu بات and English; "tree" only reads as Urdu ("tri") once respelled, so English comes first.
         bool typedAsRoman = roman == Regex.Replace(query.ToLowerInvariant(), @"\s+", " ");
-        if (romanExact is not null && (typedAsRoman || englishExact.Count == 0)) Take(romanExact, DictionaryMatchKind.Roman);
+        var romanBest = romanExact?.OrderByDescending(i => _entries[i].Commonness).ToList();
+        if (romanBest is not null && (typedAsRoman || englishExact.Count == 0)) Take(romanBest, DictionaryMatchKind.Roman);
         Take(englishExact, DictionaryMatchKind.English);
-        if (romanExact is not null) Take(romanExact, DictionaryMatchKind.Roman);
+        if (romanBest is not null) Take(romanBest, DictionaryMatchKind.Roman);
         // Near spellings only help Roman Urdu; for an English word they would list unrelated Urdu words.
         if (roman.Length >= 3 && (romanExact is not null || englishExact.Count == 0))
             Take(StartingWith(_romanKeys, roman), DictionaryMatchKind.Roman);
@@ -193,11 +192,13 @@ public sealed class UrduDictionary
         return results;
     }
 
-    // Words whose key starts with the query's, shortest first (the closest to what was typed).
-    private static IEnumerable<int> StartingWith(string[] keys, string key) =>
+    // Words whose key starts with the query's: common ones first, then the shortest (closest to what was typed).
+    private IEnumerable<int> StartingWith(string[] keys, string key) =>
         Enumerable.Range(0, keys.Length)
             .Where(i => keys[i].Length > key.Length && keys[i].StartsWith(key, StringComparison.Ordinal))
-            .OrderBy(i => keys[i].Length).ThenBy(i => keys[i], StringComparer.Ordinal);
+            .OrderBy(i => _isName[i])
+            .ThenByDescending(i => Math.Round(_entries[i].Commonness / 3))
+            .ThenBy(i => keys[i].Length).ThenBy(i => keys[i], StringComparer.Ordinal);
 
     // Roman spellings one letter added, dropped or changed away ("kia" for "kya").
     private IEnumerable<int> OneEditAway(string key) =>
@@ -206,44 +207,54 @@ public sealed class UrduDictionary
                         _romanKeys[i] != key && WithinOneEdit(_romanKeys[i], key))
             .OrderBy(i => _isName[i])
             .ThenBy(i => Math.Abs(_romanKeys[i].Length - key.Length))   // a changed letter first: "kia", "kya"
-            .ThenByDescending(i => _formCount[i])
+            .ThenByDescending(i => _entries[i].Commonness)
             .ThenBy(i => _romanKeys[i].Length);
 
     /// <summary>
     /// Entries with the English words of <paramref name="query"/> in their meanings, best first. Score: under 100
-    /// when one meaning is exactly the query ("water", or "to go" for "go"); then everyday words first (see
-    /// <see cref="_formCount"/>), then by how early that meaning comes.
+    /// when one meaning is exactly the query ("water", or "to go" for "go"), places and people after ordinary
+    /// words. Then by <see cref="Rank"/>: how common the Urdu word is and how early that meaning comes, so
+    /// "simple" gives سادہ ("plain, simple") before چھٹا, whose meanings start with "untethered".
     /// </summary>
     private List<(int Index, int Score)> SearchEnglish(string query)
     {
         string q = EnglishKey(query);
         if (q.Length < 2) return [];
-        var word = new Regex(@"(?<![\p{L}\p{N}])" + Regex.Escape(q) + @"(?![\p{L}\p{N}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        var found = new List<(int Index, int Score, int Order)>();
+        var word = EnglishPattern(query);
+        var found = new List<(int Index, int Score, double Rank)>();
         for (int i = 0; i < _entries.Length; i++)
         {
-            int best = int.MaxValue, bestOrder = 0, order = 0;
+            int best = int.MaxValue, order = 0;
+            double place = 0;
             foreach (var sense in _entries[i].Senses)
                 foreach (string gloss in sense.Glosses)
                 {
+                    if (word.IsMatch(gloss))
+                    {
+                        // Each meaning lists close words: "house, home"; "to go, to leave". The first is the main one.
+                        var parts = gloss.Split([',', ';'], StringSplitOptions.TrimEntries);
+                        int part = Array.FindIndex(parts, p => EnglishKey(p) == q);
+                        int score = (part >= 0 ? 0 : 200) + (_isName[i] ? 60 : 0);
+                        if (score < best) (best, place) = (score, order + 0.5 * Math.Max(part, 0));
+                    }
                     order++;
-                    if (!word.IsMatch(gloss)) continue;
-                    // Each meaning lists close words: "house, home"; "to go, to leave".
-                    bool exact = gloss.Split([',', ';'], StringSplitOptions.TrimEntries).Any(part => EnglishKey(part) == q);
-                    int score = exact ? 0 : 200;
-                    if (_isName[i]) score += 60;   // countries and people after ordinary words
-                    if (score < best) (best, bestOrder) = (score, order);
                 }
-            if (best != int.MaxValue) found.Add((i, best, bestOrder));
+            if (best != int.MaxValue) found.Add((i, best, Rank(i, place)));
         }
-        return found.OrderBy(f => f.Score)
-            .ThenByDescending(f => _formCount[f.Index] > 0)
-            .ThenBy(f => f.Order)
-            // Everyday words also have more meanings listed ("پانی": water, rain, tear… before "نیر").
-            .ThenByDescending(f => _entries[f.Index].Senses.Sum(s => s.Glosses.Count))
-            .ThenBy(f => _entries[f.Index].Urdu.Length)
+        return found.OrderBy(f => f.Score).ThenBy(f => f.Rank).ThenBy(f => _entries[f.Index].Urdu.Length)
             .Select(f => (f.Index, f.Score)).ToList();
     }
+
+    // Lower is better: a common word (see DictionaryEntry.Commonness: پانی -7.8, نیر -19.4) whose matching meaning
+    // comes early. One step later in the meanings weighs as much as 4 points less common.
+    private double Rank(int index, double place) => 2 * place - 0.5 * _entries[index].Commonness;
+
+    /// <summary>
+    /// The English word or words of a query as whole words (case does not matter), to find them in meanings:
+    /// "go" in "to go, to leave" but not in "good".
+    /// </summary>
+    public static Regex EnglishPattern(string query) =>
+        new(@"(?<![\p{L}\p{N}])" + Regex.Escape(EnglishKey(query)) + @"(?![\p{L}\p{N}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static string EnglishKey(string text)
     {

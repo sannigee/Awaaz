@@ -468,3 +468,37 @@ select {
     background: var(--surface);
     color: var(--text);
 }
+
+/* Dictionary: the answer first, then the words */
+.dict-answer {
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    padding: 12px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.dict-answer-label { font-size: 13px; color: var(--muted); font-weight: 600; }
+.dict-answer-words { display: flex; flex-wrap: wrap; gap: 8px; }
+.dict-chip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2px 16px 6px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+}
+.dict-chip:first-child { border-color: var(--accent); font-weight: 700; }
+.dict-chip:hover { border-color: var(--accent); }
+.dict-chip-urdu { font-family: "Noto Nastaliq Urdu", serif; font-size: 26px; line-height: 2.3; }
+.dict-chip-roman { font-size: 12px; color: var(--muted); font-style: italic; line-height: 1.2; margin-top: 2px; }
+.dict-answer-english { font-size: 20px; font-weight: 600; }
+.dict-online { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.dict-online-urdu { font-family: "Noto Nastaliq Urdu", serif; font-size: 20px; line-height: 2; }
+.dict-translate { align-self: flex-start; }
+.dict-hit { background: transparent; color: var(--accent); font-weight: 700; }
+.dict-sense.dict-other { color: var(--muted); font-size: 14px; }

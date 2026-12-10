@@ -2,20 +2,23 @@
 // extract of English Wiktionary's Urdu entries (CC BY-SA 4.0 and GFDL, like Wiktionary itself):
 //
 //   curl -O https://kaikki.org/dictionary/Urdu/kaikki.org-dictionary-Urdu.jsonl.gz
-//   dotnet run --project tools/DictionaryBuilder -- kaikki.org-dictionary-Urdu.jsonl.gz src/Awaaz.Core/Data/ur-en.json.gz
+//   dotnet run --project tools/DictionaryBuilder -- kaikki.org-dictionary-Urdu.jsonl.gz src/Awaaz.Core/Data/ur-en.json.gz \
+//       %LOCALAPPDATA%\Awaaz\models\opus-mt-ur-en\source.spm
 //
-// Keeps, per Urdu word: its romanization, and for each part of speech the English glosses. Inflected forms
+// Keeps, per Urdu word: its romanization, for each part of speech the English glosses, and how common it is
+// (see Commonness; from the offline translation model's source.spm, which the app downloads). Inflected forms
 // (declension and conjugation tables, and entries that are only "plural of …" and the like) point to their word.
 using System.IO.Compression;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-if (args.Length != 2)
+if (args.Length != 3)
 {
-    Console.Error.WriteLine("usage: DictionaryBuilder <kaikki Urdu .jsonl or .jsonl.gz> <output .json.gz>");
+    Console.Error.WriteLine("usage: DictionaryBuilder <kaikki Urdu .jsonl or .jsonl.gz> <output .json.gz> <opus-mt-ur-en source.spm>");
     return 1;
 }
+var commonness = new Commonness(args[2]);
 
 var words = new List<Word>();
 var byWord = new Dictionary<string, Word>();
@@ -86,6 +89,7 @@ var output = new JsonObject
     {
         ["w"] = w.Text,
         ["r"] = w.Roman,
+        ["f"] = commonness.Of(w.Text),
         ["s"] = new JsonArray(w.Senses.Select(s => (JsonNode)new JsonObject
         {
             ["p"] = s.Pos,
