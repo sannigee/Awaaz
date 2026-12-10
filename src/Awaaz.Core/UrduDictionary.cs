@@ -52,6 +52,13 @@ public enum DictionaryMatchKind
 public sealed record DictionaryMatch(DictionaryEntry Entry, DictionaryMatchKind Kind, string? Form = null);
 
 /// <summary>
+/// What a lookup found. <see cref="ShownFor"/> is set when the words were found for a near form of what was typed:
+/// the base word ("run" for "running", "خوبصورت" for "خوبصورتی") or a spelling one or two letters away ("simple"
+/// for "simpel").
+/// </summary>
+public sealed record DictionaryLookup(IReadOnlyList<DictionaryMatch> Matches, string? ShownFor = null);
+
+/// <summary>
 /// Offline Urdu–English word list: about 7,900 Urdu words with English meanings and 30,000 inflected forms, from
 /// English Wiktionary (CC BY-SA 4.0) as extracted by kaikki.org (built by tools/DictionaryBuilder). Searches an
 /// Urdu word (also an inflected form, and without the exact vowel marks), Roman Urdu spelled loosely ("pani",
@@ -73,6 +80,8 @@ public sealed class UrduDictionary
     // Places and people. Wiktionary tags some as nouns ("گیا": "Gaya (a city in Bihar, India)"), but their
     // meanings start with a capital letter, unlike ordinary words ("water", "to go").
     private readonly bool[] _isName;
+
+    private readonly Dictionary<string, int> _englishWords = new(StringComparer.Ordinal);
 
     public string Source { get; }
     public string License { get; }
@@ -134,12 +143,117 @@ public sealed class UrduDictionary
             if (!_forms.TryGetValue(key, out var words)) _forms[key] = words = [];
             if (!words.Contains(index[0])) words.Add(index[0]);
         }
+        // The English words of all meanings, with how many entries use each, for spelling mistakes.
+        foreach (var entry in entries)
+            foreach (string w in entry.Senses.SelectMany(s => s.Glosses)
+                         .SelectMany(g => Regex.Matches(g.ToLowerInvariant(), "[a-z]{3,}").Select(m => m.Value)).Distinct())
+                _englishWords[w] = _englishWords.GetValueOrDefault(w) + 1;
 
         static void Add(Dictionary<string, List<int>> map, string key, int index)
         {
             if (!map.TryGetValue(key, out var list)) map[key] = list = [];
             list.Add(index);
         }
+    }
+
+    /// <summary>
+    /// Looks a word up as <see cref="Search"/> does, and when that finds nothing close, tries near forms of it so a
+    /// meaning still comes: for Urdu the word without one to three letters at its end ("خوبصورتی" → "خوبصورت"); for
+    /// English its base form ("running" → "run", "books" → "book"), then the nearest English word of the meanings
+    /// within one or two letters ("simpel" → "simple").
+    /// </summary>
+    public DictionaryLookup Find(string query, int max = 30)
+    {
+        query = query.Trim();
+        var direct = Search(query, max);
+        if (query.Length == 0) return new(direct);
+
+        if (IsUrduScript(query))
+        {
+            string key = UrduKey(query);
+            bool close = direct.Any(m => m.Form is not null || UrduKey(m.Entry.Urdu) == key);
+            if (close || key.Contains(' ')) return new(direct);
+            // Endings of up to three letters: ی ے یں وں یاں ئیں گا تے… A stem of at least three letters that is a
+            // word or a form. Cutting more found wrong stems ("جہازرانی", shipping, as "جہاز", ship); such words
+            // are better translated whole.
+            for (int cut = 1; cut <= 3 && key.Length - cut >= 3; cut++)
+            {
+                string stem = key[..^cut];
+                if (!_byUrdu.ContainsKey(stem) && !_forms.ContainsKey(stem)) continue;
+                return new(Search(stem, max), stem);
+            }
+            return new(direct);
+        }
+
+        string lower = query.ToLowerInvariant();
+        // A meaning that is exactly the word, or the word as Roman Urdu: found.
+        if (_byRoman.ContainsKey(RomanKey(query)) || SearchEnglish(lower).Any(e => e.Score < 100)) return new(direct);
+        // "books" only appears inside meanings ("account books"), but "book" is a meaning of کتاب.
+        foreach (string stem in EnglishStems(lower))
+            if (SearchEnglish(stem).Any(e => e.Score < 100)) return new(Search(stem, max), stem);
+        // Found inside meanings, or the start of a Roman Urdu word being typed ("kita" for "kitab"): kept.
+        string roman = RomanKey(query);
+        if (direct.Count > 0 && (SearchEnglish(lower).Count > 0 ||
+                                 _romanKeys.Any(k => k.Length > roman.Length && k.StartsWith(roman, StringComparison.Ordinal))))
+            return new(direct);
+        foreach (string stem in EnglishStems(lower))
+            if (SearchEnglish(stem).Count > 0) return new(Search(stem, max), stem);
+        // Otherwise only Roman spellings a letter away were found ("watr": سطر); a misspelled English word is likelier.
+        if (Nearest(lower) is { } near) return new(Search(near, max), near);
+        return new(direct);
+    }
+
+    // Base forms of an English word: books → book, studies → study, used → use, stopped → stop, making → make.
+    private static IEnumerable<string> EnglishStems(string word)
+    {
+        if (word.Contains(' ') || word.Length < 4) yield break;
+        string[] endings = ["ies", "ied", "ing", "ed", "es", "s", "ly", "est", "er", "ness", "ful", "ment"];
+        foreach (string end in endings)
+        {
+            if (!word.EndsWith(end, StringComparison.Ordinal) || word.Length - end.Length < 2) continue;
+            string stem = word[..^end.Length];
+            if (end is "ies" or "ied") yield return stem + "y";
+            yield return stem;
+            if (end is "ing" or "ed" or "er" or "est") yield return stem + "e";
+            // A doubled last letter: running → run, stopped → stop.
+            if (stem.Length >= 3 && stem[^1] == stem[^2]) yield return stem[..^1];
+        }
+    }
+
+    // The English word of the meanings closest to a misspelled one: one letter off (or two swapped), or two
+    // letters off for long words; the most used of equally close words.
+    private string? Nearest(string word)
+    {
+        if (word.Contains(' ') || word.Length < 4 || !word.All(c => c is >= 'a' and <= 'z')) return null;
+        int limit = word.Length >= 7 ? 2 : 1;
+        return _englishWords
+            .Select(w => (Word: w.Key, Uses: w.Value, Distance: Math.Abs(w.Key.Length - word.Length) > limit ? limit + 1 : EditDistance(w.Key, word, limit)))
+            .Where(w => w.Distance <= limit)
+            .OrderBy(w => w.Distance).ThenByDescending(w => w.Uses)
+            .Select(w => w.Word)
+            .FirstOrDefault();
+    }
+
+    // Letters added, dropped, changed or two swapped (optimal string alignment), stopping above the limit.
+    private static int EditDistance(string a, string b, int limit)
+    {
+        var d = new int[a.Length + 1, b.Length + 1];
+        for (int i = 0; i <= a.Length; i++) d[i, 0] = i;
+        for (int j = 0; j <= b.Length; j++) d[0, j] = j;
+        for (int i = 1; i <= a.Length; i++)
+        {
+            int rowBest = int.MaxValue;
+            for (int j = 1; j <= b.Length; j++)
+            {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                int v = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + cost);
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) v = Math.Min(v, d[i - 2, j - 2] + 1);
+                d[i, j] = v;
+                rowBest = Math.Min(rowBest, v);
+            }
+            if (rowBest > limit) return limit + 1;
+        }
+        return d[a.Length, b.Length];
     }
 
     /// <summary>

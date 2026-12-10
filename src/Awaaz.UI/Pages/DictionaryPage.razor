@@ -51,7 +51,11 @@
     {
         <section class="dict-answer" aria-live="polite">
             @* bdi keeps the quotes round an Urdu word the right way in this left-to-right line. *@
-            <div class="dict-answer-label">“<bdi>@Query</bdi>” @AnswerLabel</div>
+            <div class="dict-answer-label">“<bdi>@(_shownFor ?? Query)</bdi>” @AnswerLabel</div>
+            @if (_shownFor is not null && _results.Count > 0)
+            {
+                <div class="muted small-print">You typed “<bdi>@Query</bdi>”; this is the nearest word in the list.</div>
+            }
             @if (_results.Count > 0)
             {
                 @if (UrduQuery)
@@ -71,22 +75,35 @@
                     </div>
                 }
             }
+            else if ((_online ?? _offline) is { } translated)
+            {
+                @* Not in the word list: the translation is the answer. *@
+                <div class="@(UrduQuery ? "dict-answer-english" : "dict-answer-urdu")" lang="@(UrduQuery ? "en" : "ur")">@translated</div>
+                <div class="muted small-print">
+                    @(_online is not null ? $"From {Translation.OnlineName}: the word is not in the offline word list."
+                                          : "Translated on this computer (less accurate): the word is not in the word list and there is no internet.")
+                </div>
+            }
+            else if (_translating)
+            {
+                <div class="muted">Not in the word list; looking it up @(Speech.Settings.TranslateOnline ? $"with {Translation.OnlineName}" : "on this computer")…</div>
+            }
             else
             {
-                <div class="muted">Not in the word list (@_dictionary.Count.ToString("N0") common words).</div>
+                <div class="muted">@NotFoundText</div>
             }
-            @if (_online is { } online)
+            @if (_results.Count > 0 && _online is { } online)
             {
                 <div class="dict-online">
                     <span class="muted">@Translation.OnlineName:</span>
                     <span class="@(UrduQuery ? null : "dict-online-urdu")" lang="@(UrduQuery ? "en" : "ur")">@online</span>
                 </div>
             }
-            else if (_onlineWaiting)
+            else if (_results.Count > 0 && _translating)
             {
                 <div class="dict-online muted">@Translation.OnlineName…</div>
             }
-            @if (_results.Count == 0 || _online is null)
+            @if (!_translating && (_online ?? _offline) is null)
             {
                 <button class="btn small dict-translate" @onclick="TranslateQueryAsync">Translate it on the Translate tab · ترجمہ</button>
             }
@@ -173,10 +190,13 @@
     private ElementReference _input;
     private bool _focusPending;
 
-    // The online translation of the word, asked for a moment after the user stops typing.
-    private string? _online;
-    private bool _onlineWaiting;
-    private CancellationTokenSource? _onlineRequest;
+    // The word list found the words for this near form of the query ("simple" for "simpel"), if not for the query.
+    private string? _shownFor;
+
+    // The translation of the word: online, or (when the word list has nothing) on this computer. See TranslateAsync.
+    private string? _online, _offline;
+    private bool _translating;
+    private CancellationTokenSource? _request;
 
     private string Query => _query.Trim();
 
@@ -226,7 +246,7 @@
     {
         if (match.Kind != DictionaryMatchKind.English)
             return match.Entry.Senses.Select(s => (s, true)).ToList();
-        var pattern = UrduDictionary.EnglishPattern(Query);
+        var pattern = UrduDictionary.EnglishPattern(_shownFor ?? Query);
         return match.Entry.Senses
             .Select(s => (s, s.Glosses.Any(pattern.IsMatch)))
             .OrderByDescending(x => x.Item2)
@@ -242,7 +262,7 @@
             yield break;
         }
         int at = 0;
-        foreach (System.Text.RegularExpressions.Match m in UrduDictionary.EnglishPattern(Query).Matches(gloss))
+        foreach (System.Text.RegularExpressions.Match m in UrduDictionary.EnglishPattern(_shownFor ?? Query).Matches(gloss))
         {
             if (m.Index > at) yield return (gloss[at..m.Index], false);
             yield return (m.Value, true);
@@ -294,41 +314,74 @@
 
     private void Search()
     {
-        _results = _dictionary?.Search(_query, MaxResults) ?? [];
-        _ = AskOnlineAsync(Query);
+        var found = _dictionary?.Find(_query, MaxResults);
+        _results = found?.Matches ?? [];
+        _shownFor = found?.ShownFor;
+        // A misspelled English word is translated as corrected ("simpel" as "simple"); Urdu as typed, since
+        // "خوبصورتی" (beauty) means more than the word the list found, "خوبصورت".
+        _ = TranslateAsync(_shownFor is not null && !UrduQuery ? _shownFor : Query, inList: _results.Count > 0);
     }
 
-    // Only when online translation is on (the Translate tab's choice), for a word or short phrase, and once the
-    // user has stopped typing for a moment; the answer is shown only if it came from the online service.
-    private async Task AskOnlineAsync(string query)
+    // The translation beside the word list's answer, asked for a moment after the user stops typing:
+    // - online, when online translation is on (the Translate tab's choice);
+    // - when the word is not in the list, so a meaning still comes: Urdu is translated on this computer if
+    //   there is no internet (or online translation is off) and the offline model is downloaded.
+    private async Task TranslateAsync(string query, bool inList)
     {
-        _onlineRequest?.Cancel();
-        _online = null;
-        _onlineWaiting = false;
-        if (query.Length == 0 || query.Length > 60 || !Speech.Settings.TranslateOnline) return;
-        var request = _onlineRequest = new CancellationTokenSource();
+        _request?.Cancel();
+        _online = _offline = _noTranslation = null;
+        _translating = false;
+        bool urdu = UrduDictionary.IsUrduScript(query);
+        bool online = Speech.Settings.TranslateOnline;
+        bool offline = !inList && urdu && Translation.IsDownloaded;
+        if (query.Length == 0 || query.Length > 60 || !online && !offline) return;
+        var request = _request = new CancellationTokenSource();
         try
         {
-            await Task.Delay(600, request.Token);
-            _onlineWaiting = true;
+            await Task.Delay(inList ? 600 : 300, request.Token);
+            _translating = true;
             StateHasChanged();
-            var direction = UrduDictionary.IsUrduScript(query) ? TranslationDirection.UrduToEnglish : TranslationDirection.EnglishToUrdu;
-            var result = await Translation.TranslateAsync(query, direction, useOnline: true, progress: null, request.Token);
+            var direction = urdu ? TranslationDirection.UrduToEnglish : TranslationDirection.EnglishToUrdu;
+            // Online it falls back to this computer by itself for Urdu when the internet is gone.
+            var result = await Translation.TranslateAsync(query, direction, useOnline: online, progress: null, request.Token);
             if (request.IsCancellationRequested) return;
             string text = result.Text.Trim();
-            _online = result.Online && text.Length > 0 && !string.Equals(text, query, StringComparison.OrdinalIgnoreCase) ? text : null;
+            if (text.Length > 0 && !string.Equals(text, query, StringComparison.OrdinalIgnoreCase))
+            {
+                if (result.Online) _online = text;
+                else if (!inList) _offline = text;   // less accurate: only when the list has nothing
+            }
+            else
+            {
+                _noTranslation = "and the translation gave no other meaning (is it spelled right?)";
+            }
         }
         catch (OperationCanceledException)
         {
             return;
         }
-        catch (Exception)
+        catch (OnlineTranslationException ex) when (ex.Unreachable)
         {
-            _online = null;   // no internet, or the service refused: the word list still answers
+            _noTranslation = "and there is no internet for an online translation";
         }
-        _onlineWaiting = false;
+        catch (Exception ex)
+        {
+            _noTranslation = $"and it could not be translated: {ex.Message}";
+        }
+        _translating = false;
         StateHasChanged();
     }
+
+    private string NotFoundText =>
+        $"Not in the word list ({_dictionary!.Count:N0} common words)" + (
+            _noTranslation is { } why ? $", {why}."
+            : UrduQuery && !Translation.IsDownloaded && !Speech.Settings.TranslateOnline
+                ? ". The Translate tab can translate it on this computer once its model is downloaded."
+            : !Speech.Settings.TranslateOnline ? ". Online translation is off (Translate tab), so it is not looked up online."
+            : ".");
+
+    // Why no translation came, when the word is not in the list either.
+    private string? _noTranslation;
 
     private async Task SwitchKeyboardAsync()
     {
@@ -354,5 +407,5 @@
 
     private Task TranslateQueryAsync() => OnTranslate.InvokeAsync((Query, UrduQuery));
 
-    public void Dispose() => _onlineRequest?.Cancel();
+    public void Dispose() => _request?.Cancel();
 }

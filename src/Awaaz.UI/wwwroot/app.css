@@ -497,6 +497,7 @@ select {
 .dict-chip-urdu { font-family: "Noto Nastaliq Urdu", serif; font-size: 26px; line-height: 2.3; }
 .dict-chip-roman { font-size: 12px; color: var(--muted); font-style: italic; line-height: 1.2; margin-top: 2px; }
 .dict-answer-english { font-size: 20px; font-weight: 600; }
+.dict-answer-urdu { font-family: "Noto Nastaliq Urdu", serif; font-size: 26px; line-height: 2.2; direction: rtl; text-align: left; }
 .dict-online { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .dict-online-urdu { font-family: "Noto Nastaliq Urdu", serif; font-size: 20px; line-height: 2; }
 .dict-translate { align-self: flex-start; }

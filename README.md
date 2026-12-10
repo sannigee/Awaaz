@@ -69,7 +69,9 @@ with your own Gemini key) sends the audio of each sentence to be corrected more 
   loosely ("pani", "paani", "kia"). The answer comes first in plain words, with the online translation beside it
   when online translation is on; then each word, with the meaning that matched marked. About 7,900 words and
   30,000 of their forms, from English Wiktionary; how common each word is comes from the offline translation
-  model's word pieces. A word it does not have can be sent to the *Translate* tab.
+  model's word pieces. Any word gets a meaning: a form or a misspelling finds the nearest word ("books" → book,
+  "simpel" → simple, "خوبصورتی" → خوبصورت), and a word the list does not have is translated instead (online, or
+  for Urdu on the computer when there is no internet).
 - **Other languages.** General Whisper models are available for languages other than Urdu.
 - **Windows installer.** A per-user installer (no admin rights needed) with the .NET runtime and the fast Urdu
   model included, so dictation works straight after installing.
