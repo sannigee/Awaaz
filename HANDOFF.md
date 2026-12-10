@@ -42,8 +42,10 @@ them itself into `%LOCALAPPDATA%\Awaaz\models` (no SHA-256 check in the app); ne
   - offline Urdu to English translation (online both ways) and an on-screen Urdu keyboard
   - microphone picker with muffled and silent microphone warnings
   - Dictionary tab (branch `dictionary`): offline Urdu–English word list, 7,880 words and 30,000 forms from
-    English Wiktionary via kaikki.org (CC BY-SA 4.0), embedded in Awaaz.Core as `Data/ur-en.json.gz` (370 KB);
-    `tools/DictionaryBuilder` rebuilds it. Searches Urdu (also inflected forms), loose Roman Urdu and English.
+    English Wiktionary via kaikki.org (CC BY-SA 4.0), embedded in Awaaz.Core as `Data/ur-en.json.gz` (397 KB);
+    `tools/DictionaryBuilder` rebuilds it (needs the kaikki download and OPUS-MT's `source.spm`, whose piece
+    scores give each word's commonness for ranking). Searches Urdu (also inflected forms), loose Roman Urdu and
+    English; shows the answer first, plus the online translation when online translation is on.
   - Online dictation (branch `online-dictation`): Offline · Online on the Dictation tab; online, each sentence
     is corrected by Gemini (`OnlineSpeech`, `gemini-flash-latest` via generateContent, the user's own key kept
     with DPAPI in `%LOCALAPPDATA%\Awaaz\secrets`), else by the accurate model here; after an error Gemini is

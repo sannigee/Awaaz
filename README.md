@@ -65,9 +65,11 @@ with your own Gemini key) sends the audio of each sentence to be corrected more 
   connection is back. Press *English* on the Dictation tab to translate what you said.
 - **Dictionary · لغت.** The *Dictionary* tab looks up words offline, as you type: an Urdu word for its meanings
   in English (also a form of it: "باپوں" finds "باپ", "گئے" finds "جانا"), an English word for the Urdu words
-  that mean it ("water": پانی، آب…), or Urdu in English letters, spelled loosely ("pani", "paani", "kia").
-  About 7,900 words and 30,000 of their forms, from English Wiktionary. A word it does not have can be sent to
-  the *Translate* tab.
+  that mean it, the most common first ("simple": سادہ, then یکتا, سرل…), or Urdu in English letters, spelled
+  loosely ("pani", "paani", "kia"). The answer comes first in plain words, with the online translation beside it
+  when online translation is on; then each word, with the meaning that matched marked. About 7,900 words and
+  30,000 of their forms, from English Wiktionary; how common each word is comes from the offline translation
+  model's word pieces. A word it does not have can be sent to the *Translate* tab.
 - **Other languages.** General Whisper models are available for languages other than Urdu.
 - **Windows installer.** A per-user installer (no admin rights needed) with the .NET runtime and the fast Urdu
   model included, so dictation works straight after installing.
