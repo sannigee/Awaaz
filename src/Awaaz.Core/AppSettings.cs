@@ -42,6 +42,9 @@ public sealed class AppSettings
     /// </summary>
     public bool OnlineDictation { get; set; }
 
+    /// <summary>Online translation through Gemini (the user's key) instead of the free Google Translate endpoint.</summary>
+    public bool TranslateWithGemini { get; set; }
+
     /// <summary>The Gemini model for online dictation (see <see cref="OnlineSpeech.DefaultModel"/>).</summary>
     public string GeminiModel { get; set; } = OnlineSpeech.DefaultModel;
 

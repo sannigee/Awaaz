@@ -47,7 +47,9 @@ them itself into `%LOCALAPPDATA%\Awaaz\models` (no SHA-256 check in the app); ne
   - Online dictation (branch `online-dictation`): Offline · Online on the Dictation tab; online, each sentence
     is corrected by Gemini (`OnlineSpeech`, `gemini-flash-latest` via generateContent, the user's own key kept
     with DPAPI in `%LOCALAPPDATA%\Awaaz\secrets`), else by the accurate model here; after an error Gemini is
-    paused 30-60 s. Tested with a wrong key (fallback works); not yet with a real key.
+    paused 30-60 s. Tested with a wrong key (fallback works); not yet with a real key. The same key gives
+    *Online · Gemini* on the Translate tab (`GeminiTranslator`, chosen by `ChosenOnlineTranslator`), the official
+    alternative to the free Google Translate endpoint; a refusal falls back to offline Urdu → English.
 - GitHub release v1.2.0 is still a pre-release; no 1.3.0 release yet. The user put the release on hold on
   2026-12-09 to finish the app first; `dist\release-1.3.0-url.txt` on the other PC opens a prefilled release page.
 

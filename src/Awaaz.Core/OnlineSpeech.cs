@@ -15,8 +15,15 @@ public interface ISecretStore
     void Set(string name, string? value);
 }
 
-/// <summary>Why reading speech online did not work; the app then reads it on this computer.</summary>
-public sealed class OnlineSpeechException(string message, Exception? inner = null) : Exception(message, inner);
+/// <summary>
+/// Why reading speech online (or asking Gemini anything) did not work; the app then reads it on this computer.
+/// <see cref="Unreachable"/>: Gemini could not be reached at all (no internet), rather than refusing.
+/// </summary>
+public sealed class OnlineSpeechException(string message, Exception? inner = null, bool unreachable = false)
+    : Exception(message, inner)
+{
+    public bool Unreachable { get; } = unreachable;
+}
 
 /// <summary>
 /// Online speech recognition through Google's Gemini API, with the user's own API key: used instead of the
@@ -140,20 +147,64 @@ public sealed class OnlineSpeech(HttpClient http, ISecretStore secrets)
         }
     }
 
-    private async Task<string> TranscribeWithAsync(string key, string model, float[] samples, string languageCode, CancellationToken cancellationToken)
+    /// <summary>
+    /// Asks Gemini a text-only question with the saved key (used to translate), and returns its answer as it is.
+    /// Does not pause online dictation when it fails.
+    /// </summary>
+    public async Task<string> GenerateTextAsync(string prompt, CancellationToken cancellationToken)
+    {
+        if (Key is not { Length: > 0 } key) throw new OnlineSpeechException("No Gemini API key is set.");
+        return await AskAsync(key, Model, [new JsonObject { ["text"] = prompt }], clean: false, cancellationToken);
+    }
+
+    /// <summary>Whether Gemini's server can be reached over the internet now. Sends nothing to the model.</summary>
+    public async Task<bool> IsReachableAsync(CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(6));
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Head, Api);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            return true;   // any answer at all means it can be reached
+        }
+        catch (HttpRequestException)
+        {
+            return false;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    private Task<string> TranscribeWithAsync(string key, string model, float[] samples, string languageCode, CancellationToken cancellationToken)
     {
         var language = SpeechLanguage.FromCode(languageCode);
         string prompt = language == SpeechLanguage.Urdu ? UrduPrompt : string.Format(OtherPrompt, language.EnglishName);
+        JsonObject[] parts =
+        [
+            new JsonObject { ["text"] = prompt },
+            new JsonObject
+            {
+                ["inline_data"] = new JsonObject { ["mime_type"] = "audio/wav", ["data"] = Convert.ToBase64String(Wav(samples)) },
+            },
+        ];
+        return AskAsync(key, model, parts, clean: true, cancellationToken);
+    }
+
+    private async Task<string> AskAsync(string key, string model, JsonObject[] parts, bool clean, CancellationToken cancellationToken)
+    {
         try
         {
-            return await RequestAsync(key, model, prompt, samples, _sendThinkingLevel, cancellationToken);
+            return await RequestAsync(key, model, parts, _sendThinkingLevel, clean, cancellationToken);
         }
         catch (OnlineSpeechException ex) when (_sendThinkingLevel && ex.InnerException is BadRequestException bad &&
                                                bad.Message.Contains("thinking", StringComparison.OrdinalIgnoreCase))
         {
             // Older models do not take the thinking level; ask without it from now on.
             _sendThinkingLevel = false;
-            return await RequestAsync(key, model, prompt, samples, false, cancellationToken);
+            return await RequestAsync(key, model, parts, false, clean, cancellationToken);
         }
     }
 
@@ -173,25 +224,17 @@ public sealed class OnlineSpeech(HttpClient http, ISecretStore secrets)
         "\"question mark\" or \"new line\", write them as words, not as marks. Do not translate, summarize or add " +
         "anything. Reply with the transcript only. If nobody speaks, reply with nothing.";
 
-    private async Task<string> RequestAsync(string key, string model, string prompt, float[] samples, bool thinkingLevel, CancellationToken cancellationToken)
+    private async Task<string> RequestAsync(string key, string model, JsonObject[] parts, bool thinkingLevel, bool clean, CancellationToken cancellationToken)
     {
         var generation = new JsonObject();
-        // Transcribing needs little reasoning; a low level answers sooner.
+        // Transcribing and translating need little reasoning; a low level answers sooner.
         if (thinkingLevel) generation["thinkingConfig"] = new JsonObject { ["thinkingLevel"] = "low" };
         var body = new JsonObject
         {
+            // Copies, so a request that is asked again (without the thinking level) can use the same parts.
             ["contents"] = new JsonArray(new JsonObject
             {
-                ["parts"] = new JsonArray(
-                    new JsonObject { ["text"] = prompt },
-                    new JsonObject
-                    {
-                        ["inline_data"] = new JsonObject
-                        {
-                            ["mime_type"] = "audio/wav",
-                            ["data"] = Convert.ToBase64String(Wav(samples)),
-                        },
-                    }),
+                ["parts"] = new JsonArray(parts.Select(p => (JsonNode)p.DeepClone()).ToArray()),
             }),
             ["generationConfig"] = generation,
         };
@@ -211,14 +254,15 @@ public sealed class OnlineSpeech(HttpClient http, ISecretStore secrets)
         }
         catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            throw new OnlineSpeechException("Gemini could not be reached (no internet?).", ex);
+            throw new OnlineSpeechException("Gemini could not be reached (no internet?).", ex, unreachable: true);
         }
 
         using (response)
         {
             string json = await response.Content.ReadAsStringAsync(cancellationToken);
             if (!response.IsSuccessStatusCode) throw Failure(response.StatusCode, json);
-            return ReadText(json);
+            string text = ReadText(json);
+            return clean ? TextCleanup.Clean(text).Trim() : text.Trim();
         }
     }
 
@@ -237,7 +281,7 @@ public sealed class OnlineSpeech(HttpClient http, ISecretStore secrets)
                 if (part.TryGetProperty("thought", out var thought) && thought.ValueKind == JsonValueKind.True) continue;
                 if (part.TryGetProperty("text", out var t)) text.Append(t.GetString());
             }
-        return TextCleanup.Clean(text.ToString()).Trim();
+        return text.ToString();
     }
 
     private static OnlineSpeechException Failure(HttpStatusCode status, string json)

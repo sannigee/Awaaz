@@ -50,8 +50,12 @@
                 <input type="checkbox" checked="@Live" @onchange="OnLiveChanged" /> As you type
             </label>
             <select class="engine-pick" aria-label="How to translate" disabled="@(_downloadProgress is not null)"
-                    value="@(Online ? "online" : "offline")" @onchange="OnEngineChanged">
-                <option value="online">Online · @Translation.OnlineName</option>
+                    value="@(!Online ? "offline" : WithGemini ? "gemini" : "online")" @onchange="OnEngineChanged">
+                <option value="online">Online · Google Translate</option>
+                @if (Speech.Online.HasKey)
+                {
+                    <option value="gemini">Online · Gemini (your key)</option>
+                }
                 <option value="offline">Offline · on this computer</option>
             </select>
             @if (Online)
@@ -79,9 +83,11 @@
     }
     @if (Online)
     {
-        <p class="muted small-print">Online: the text is sent to @Translation.OnlineName over the internet (speech recognition
-            stays on this computer). Urdu can also be written in English letters, like "aap kaise hain". Machine translation
-            can be wrong, so check names, numbers and anything important. Ctrl+Enter translates at once.</p>
+        <p class="muted small-print">Online: the text is sent to @Translation.OnlineName over the internet@(WithGemini
+            ? ", through the official Gemini API with your key (the one for online dictation)"
+            : Speech.Online.HasKey ? "; Gemini, with your key, is the official alternative" : ""). Urdu can also be
+            written in English letters, like "aap kaise hain". Machine translation can be wrong, so check names, numbers
+            and anything important. Ctrl+Enter translates at once.</p>
     }
     else
     {
@@ -308,9 +314,14 @@
         _waitingForInternet = false;
     }
 
+    // Gemini only counts while its key is there; without it the online choice is Google Translate.
+    private bool WithGemini => Speech.Settings.TranslateWithGemini && Speech.Online.HasKey;
+
     private void OnEngineChanged(ChangeEventArgs e)
     {
-        Speech.Settings.TranslateOnline = e.Value?.ToString() != "offline";
+        string engine = e.Value?.ToString() ?? "online";
+        Speech.Settings.TranslateOnline = engine != "offline";
+        Speech.Settings.TranslateWithGemini = engine == "gemini";
         Speech.SaveSettings();
         _error = _note = null;
         _waitingForInternet = false;

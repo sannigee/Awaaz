@@ -56,7 +56,9 @@ with your own Gemini key) sends the audio of each sentence to be corrected more 
   reading whole recordings as carefully as possible ("چلو" as "چنو"). The choice is remembered.
 - **Urdu ⇄ English translation · ترجمہ.** The *Translate* tab translates Urdu into English and, with the ⇄ button,
   English into Urdu. By default it uses Google Translate online, which is far more accurate and also understands
-  Urdu written in English letters ("aap kaise hain"); the text is sent to Google. It can also translate Urdu into
+  Urdu written in English letters ("aap kaise hain"); the text is sent to Google. With a Gemini key (the one for
+  online dictation), *Online · Gemini* translates through Google's official Gemini API instead of the free
+  Google Translate endpoint, which is unofficial. It can also translate Urdu into
   English offline, on this computer (the model, 139 MB, is downloaded the first time); without an internet
   connection Awaaz falls back to that. Text is translated as you type, a moment after each pause, and the tab
   shows whether the internet is connected: when it is lost, the text waits and is translated by itself when the
@@ -263,12 +265,13 @@ strong graphics card download.~~ Done: it is there, the same file that was teste
 **Later:**
 
 - ~~Urdu → English translation~~ Done: online both ways (Google Translate), offline Urdu → English (OPUS-MT).
-  Next: the official Google Cloud Translation API (with a key) for the released app, since the free endpoint is
-  unofficial; and a more accurate offline model that also does English → Urdu (IndicTrans2, MIT, is a candidate).
+  ~~An official API, since the free Google Translate endpoint is unofficial~~ Done: *Online · Gemini*, with the
+  user's own Gemini key. Next: a more accurate offline model that also does English → Urdu (IndicTrans2, MIT, is a
+  candidate).
   The offline model files are now downloaded from Awaaz's own Hugging Face repo,
   [MSohailNawaz/awaaz-opus-mt-ur-en](https://huggingface.co/MSohailNawaz/awaaz-opus-mt-ur-en).
-- ~~English–Urdu dictionary~~ Done: offline, about 7,900 words from Wiktionary. Next: more words (a larger
-  word list with a clear license), and looking up a word straight from the dictated text
+- ~~English–Urdu dictionary~~ Done: offline, about 7,900 words from Wiktionary, and *Meaning* on the Dictation
+  tab looks up a word of the dictated text. Next: more words (a larger word list with a clear license)
 - Android app (.NET MAUI), reusing the existing UI library
 - A signed installer, so Windows SmartScreen does not warn on install
 

@@ -276,7 +276,8 @@ public sealed class TranslationService(ModelStore models, TranslatorFactory crea
             int trailing = piece.Length - piece.TrimEnd('\n').Length;
             // The service detects the language it is given, so Urdu written in English letters ("aap kaise
             // hain") works too, in both directions.
-            string key = $"online|{direction.ToCode()}|{core}";
+            // Per service, so switching between Google Translate and Gemini does not show the other's translation.
+            string key = $"online|{online.Name}|{direction.ToCode()}|{core}";
             if (!TryRemembered(key, out string translated))
             {
                 translated = await online.TranslateAsync(core, OnlineDetect, direction.ToCode(), cancellationToken);

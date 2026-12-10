@@ -41,7 +41,14 @@ public partial class App : Application
         services.AddSingleton(sp => new OnlineSpeech(new HttpClient(), sp.GetRequiredService<ISecretStore>()));
         services.AddSingleton<SpeechService>();
         services.AddSingleton<TranslatorFactory>((directory, threads) => new MarianTranslator(directory, threads));
-        services.AddSingleton<IOnlineTranslator>(new GoogleTranslator(new HttpClient()));
+        services.AddSingleton<IOnlineTranslator>(sp => new ChosenOnlineTranslator(
+            new GoogleTranslator(new HttpClient()),
+            new GeminiTranslator(sp.GetRequiredService<OnlineSpeech>()),
+            useGemini: () =>
+            {
+                var speech = sp.GetRequiredService<SpeechService>();
+                return speech.Settings.TranslateWithGemini && speech.Online.HasKey;
+            }));
         services.AddSingleton<TranslationService>();
 
         _services = services.BuildServiceProvider();
