@@ -171,17 +171,19 @@ html, body {
 /* Dictation */
 .dictation { display: flex; flex-direction: column; gap: 14px; height: 100%; }
 
+/* Wraps when the window is narrow: the fields shrink to a point, then move to the next line, so nothing is cut. */
 .controls {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 20px;
+    gap: 12px 20px;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     padding: 14px 20px;
 }
 
-.field { display: flex; flex-direction: column; gap: 4px; min-width: 220px; }
+.field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 190px; min-width: 170px; max-width: 300px; }
 .field-label { color: var(--muted); font-size: 13px; }
 
 select {
@@ -222,7 +224,7 @@ select {
 .mic-problem { font-size: 12px; }
 .mic-switch { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 
-.status { flex: 1; min-width: 0; }
+.status { flex: 1 1 170px; min-width: 150px; }
 .level { height: 6px; border-radius: 99px; background: var(--border); overflow: hidden; margin-bottom: 6px; }
 .level-fill { height: 100%; background: var(--accent); transition: width 0.1s; }
 .status-text { color: var(--muted); }
@@ -310,8 +312,8 @@ select {
 @media (max-width: 640px) {
     .topbar { flex-direction: column; align-items: stretch; }
     .content { padding: 12px; }
-    .controls { flex-wrap: wrap; }
-    .field { min-width: 0; flex: 1; }
+    .field { min-width: 0; flex: 1 1 100%; max-width: none; }
+    .mode-field { flex: 1 1 100%; }
 }
 
 /* Type in any app, voice punctuation */
@@ -450,7 +452,7 @@ select {
 .dict-count, .dict-credit { margin: 0; }
 
 /* Offline / online dictation */
-.mode-field { min-width: 0; }
+.mode-field { flex: 0 1 auto; min-width: 0; max-width: 300px; }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; width: max-content; }
 .seg-btn { border: 0; background: var(--surface); color: var(--text); padding: 7px 12px; font: inherit; font-size: 14px; cursor: pointer; }
 .seg-btn + .seg-btn { border-inline-start: 1px solid var(--border); }
