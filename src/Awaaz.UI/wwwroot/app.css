@@ -479,21 +479,60 @@ select {
     flex-direction: column;
     gap: 6px;
 }
-.dict-answer-label { font-size: 13px; color: var(--muted); font-weight: 600; }
+.dict-answer-label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.dict-answer-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dict-answer-words { display: flex; flex-wrap: wrap; gap: 8px; }
 .dict-chip {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    padding: 2px 16px 6px;
+    padding-inline-end: 6px;
     border-radius: 10px;
     border: 1px solid var(--border);
     background: var(--surface);
-    color: var(--text);
-    cursor: pointer;
 }
 .dict-chip:first-child { border-color: var(--accent); font-weight: 700; }
 .dict-chip:hover { border-color: var(--accent); }
+.dict-chip-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2px 8px 6px 16px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+}
+
+/* Speaker button: says the word */
+.speak {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--accent);
+    cursor: pointer;
+}
+.speak:hover { border-color: var(--accent); }
+.speak svg { width: 20px; height: 20px; fill: currentColor; }
+.speak.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.dict-voice-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    font-size: 14px;
+}
+.dict-voice-note > span { flex: 1 1 300px; }
 .dict-chip-urdu { font-family: "Noto Nastaliq Urdu", serif; font-size: 26px; line-height: 2.3; }
 .dict-chip-roman { font-size: 12px; color: var(--muted); font-style: italic; line-height: 1.2; margin-top: 2px; }
 .dict-answer-english { font-size: 20px; font-weight: 600; }

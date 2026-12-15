@@ -2,11 +2,13 @@
    takes an Urdu word (or a form of it), Roman Urdu or an English word; results show as the user types. The answer
    comes first in plain words ("simple" in Urdu: سادہ · یکتا…), with the online translation beside it when online
    translation is on; then each word with the meaning that matched first. A word that is not in the list can be
-   sent to the Translate tab. *@
+   sent to the Translate tab. The speaker buttons say a word: English with Windows' English voice, Urdu with
+   Meta's MMS Urdu voice (UrduVoiceService), downloaded the first time (Windows has no Urdu voice). *@
 @implements IDisposable
 @inject IJSRuntime JS
 @inject SpeechService Speech
 @inject TranslationService Translation
+@inject UrduVoiceService Voice
 
 <div class="dictionary">
     <div class="dict-search">
@@ -51,7 +53,10 @@
     {
         <section class="dict-answer" aria-live="polite">
             @* bdi keeps the quotes round an Urdu word the right way in this left-to-right line. *@
-            <div class="dict-answer-label">“<bdi>@(_shownFor ?? Query)</bdi>” @AnswerLabel</div>
+            <div class="dict-answer-label">
+                <span>“<bdi>@(_shownFor ?? Query)</bdi>” @AnswerLabel</span>
+                @QueryVoice
+            </div>
             @if (_shownFor is not null && _results.Count > 0)
             {
                 <div class="muted small-print">You typed “<bdi>@Query</bdi>”; this is the nearest word in the list.</div>
@@ -60,17 +65,23 @@
             {
                 @if (UrduQuery)
                 {
-                    <div class="dict-answer-english">@EnglishAnswer</div>
+                    <div class="dict-answer-line">
+                        <span class="dict-answer-english">@EnglishAnswer</span>
+                        @SpeakButton("answer", EnglishAnswer, urdu: false)
+                    </div>
                 }
                 else
                 {
                     <div class="dict-answer-words">
                         @foreach (var entry in AnswerWords)
                         {
-                            <button type="button" class="dict-chip" title="Copy @entry.Urdu" @onclick="() => CopyAsync(entry.Urdu)">
-                                <span class="dict-chip-urdu" lang="ur">@entry.Urdu</span>
-                                <span class="dict-chip-roman">@(_copied == entry.Urdu ? "copied" : entry.Roman)</span>
-                            </button>
+                            <div class="dict-chip">
+                                <button type="button" class="dict-chip-copy" title="Copy @entry.Urdu" @onclick="() => CopyAsync(entry.Urdu)">
+                                    <span class="dict-chip-urdu" lang="ur">@entry.Urdu</span>
+                                    <span class="dict-chip-roman">@(_copied == entry.Urdu ? "copied" : entry.Roman)</span>
+                                </button>
+                                @SpeakButton("chip:" + entry.Urdu, entry.Urdu, urdu: true)
+                            </div>
                         }
                     </div>
                 }
@@ -78,7 +89,10 @@
             else if ((_online ?? _offline) is { } translated)
             {
                 @* Not in the word list: the translation is the answer. *@
-                <div class="@(UrduQuery ? "dict-answer-english" : "dict-answer-urdu")" lang="@(UrduQuery ? "en" : "ur")">@translated</div>
+                <div class="dict-answer-line">
+                    <span class="@(UrduQuery ? "dict-answer-english" : "dict-answer-urdu")" lang="@(UrduQuery ? "en" : "ur")">@translated</span>
+                    @SpeakButton("answer", translated, urdu: !UrduQuery)
+                </div>
                 <div class="muted small-print">
                     @(_online is not null ? $"From {Translation.OnlineName}: the word is not in the offline word list."
                                           : "Translated on this computer (less accurate): the word is not in the word list and there is no internet.")
@@ -109,6 +123,33 @@
             }
         </section>
 
+        @if (_voiceDownload is not null)
+        {
+            <div class="dict-voice-note" role="status">
+                <span>Downloading the Urdu voice… @((int)(_voiceProgress * 100))%</span>
+                <progress max="1" value="@_voiceProgress"></progress>
+                <button type="button" class="btn small" @onclick="() => _voiceDownload?.Cancel()">Cancel</button>
+            </div>
+        }
+        else if (_voiceOffer is not null)
+        {
+            <div class="dict-voice-note" role="status">
+                <span>
+                    To hear Urdu words, Awaaz needs its Urdu voice: a @Voice.Model.SizeMb MB download, once. After that it
+                    works without the internet. (Windows has no Urdu voice of its own.)
+                </span>
+                <button type="button" class="btn small primary" @onclick="DownloadVoiceAsync">Download (@Voice.Model.SizeMb MB)</button>
+                <button type="button" class="btn small" @onclick="() => _voiceOffer = null">Not now</button>
+            </div>
+        }
+        else if (_voiceNote is not null)
+        {
+            <div class="dict-voice-note" role="status">
+                <span>@_voiceNote</span>
+                <button type="button" class="btn small" @onclick="() => _voiceNote = null">OK</button>
+            </div>
+        }
+
         @if (_results.Count > 0)
         {
             <p class="muted small-print dict-count">@ResultsText</p>
@@ -124,6 +165,7 @@
                             {
                                 <span class="dict-roman">@entry.Roman</span>
                             }
+                            @SpeakButton("entry:" + entry.Urdu, entry.Urdu, urdu: true)
                             <button type="button" class="btn small dict-copy" @onclick="() => CopyAsync(entry.Urdu)">
                                 @(_copied == entry.Urdu ? "Copied" : "Copy")
                             </button>
@@ -169,6 +211,7 @@
         <p class="muted small-print dict-credit">
             @_dictionary.Count.ToString("N0") Urdu words from English Wiktionary (CC BY-SA 4.0), extracted by kaikki.org;
             works offline. When online translation is on (Translate tab), the word is also sent to @Translation.OnlineName.
+            Urdu voice: Meta's MMS text-to-speech (CC BY-NC 4.0).
         </p>
     }
 </div>
@@ -407,5 +450,114 @@
 
     private Task TranslateQueryAsync() => OnTranslate.InvokeAsync((Query, UrduQuery));
 
-    public void Dispose() => _request?.Cancel();
+    // ---- Listening to a word -----------------------------------------------------------------------
+
+    // The speaker button whose word is being said, and why a word could not be said.
+    private string? _speaking;
+    private string? _voiceNote;
+
+    // The Urdu voice is not on this computer yet: the offer to download it, with the word to say once it is there.
+    private (string Key, string Text)? _voiceOffer;
+    private CancellationTokenSource? _voiceDownload;
+    private double _voiceProgress;
+
+    // Beside the searched word: an Urdu word as typed, the Urdu word a Roman Urdu search found ("pani": پانی),
+    // otherwise the English word.
+    private RenderFragment QueryVoice =>
+        UrduQuery ? SpeakButton("query", Query, urdu: true)
+        : _results.Count > 0 && _results[0].Kind == DictionaryMatchKind.Roman ? SpeakButton("query", _results[0].Entry.Urdu, urdu: true)
+        : SpeakButton("query", _shownFor ?? Query, urdu: false);
+
+    private RenderFragment SpeakButton(string key, string text, bool urdu) =>
+        @<button type="button" class="speak @(_speaking == key ? "on" : null)" title="Listen: how it is said · سنیں"
+                 aria-label="Listen to @text" @onclick="() => SpeakAsync(key, text, urdu)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3Zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.48 4.48 0 0 0 16.5 12ZM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54Z" /></svg>
+        </button>;
+
+    // Says the word; a second click on the same button stops it. English goes to Windows' English voice, Urdu to
+    // the Urdu voice, which is offered for download the first time.
+    private async Task SpeakAsync(string key, string text, bool urdu)
+    {
+        if (_speaking == key)
+        {
+            await JS.InvokeVoidAsync("awaaz.stopSpeaking");
+            return;
+        }
+        _voiceNote = null;
+        if (urdu && !Voice.IsDownloaded)
+        {
+            if (_voiceDownload is null) _voiceOffer = (key, text);
+            return;
+        }
+        _voiceOffer = null;
+        _speaking = key;
+        StateHasChanged();
+        string result;
+        try
+        {
+            if (urdu)
+            {
+                byte[] wav = await Voice.SayAsync(text, CancellationToken.None);
+                // Another speaker was clicked while the voice was working: that word is said instead.
+                if (_speaking != key) return;
+                result = wav.Length == 0
+                    ? "no Urdu letters in it"
+                    : await JS.InvokeAsync<string>("awaaz.playSound", "data:audio/wav;base64," + Convert.ToBase64String(wav));
+            }
+            else
+            {
+                result = await JS.InvokeAsync<string>("awaaz.speak", text, "en");
+            }
+        }
+        catch (Exception ex)
+        {
+            result = ex.Message;
+        }
+        if (_speaking == key) _speaking = null;
+        _voiceNote = result switch
+        {
+            "said" or "stopped" => null,
+            "no-voice" => "This computer has no English voice. Add one in Windows: Settings → Time & language → Speech.",
+            _ => $"The word could not be said ({result}).",
+        };
+        StateHasChanged();
+    }
+
+    // Downloads the Urdu voice, then says the word that was clicked.
+    private async Task DownloadVoiceAsync()
+    {
+        if (_voiceOffer is not { } word) return;
+        _voiceOffer = null;
+        var cancel = _voiceDownload = new CancellationTokenSource();
+        _voiceProgress = 0;
+        var progress = new Progress<double>(p =>
+        {
+            _voiceProgress = p;
+            _ = InvokeAsync(StateHasChanged);
+        });
+        try
+        {
+            await Voice.DownloadAsync(progress, cancel.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _voiceNote = $"The Urdu voice could not be downloaded: {ex.Message}";
+            return;
+        }
+        finally
+        {
+            _voiceDownload = null;
+        }
+        await SpeakAsync(word.Key, word.Text, urdu: true);
+    }
+
+    public void Dispose()
+    {
+        _request?.Cancel();
+        _voiceDownload?.Cancel();
+    }
 }

@@ -67,6 +67,62 @@ window.awaaz = {
         });
     },
 
+    // Says English text with a Windows voice (Windows has no Urdu one: Urdu comes as sound, see playSound).
+    // Resolves when it has been said: "said", "stopped" when another word started, "no-voice", or the error
+    // ("not-allowed" until the user has clicked or typed in the window).
+    async speak(text, lang) {
+        awaaz.stopSpeaking();
+        const synth = window.speechSynthesis;
+        if (!synth) return "no-voice";
+        let voices = synth.getVoices();
+        if (voices.length === 0) {
+            // The list comes in a moment after the page starts.
+            await new Promise(resolve => {
+                synth.addEventListener("voiceschanged", resolve, { once: true });
+                setTimeout(resolve, 1500);
+            });
+            voices = synth.getVoices();
+        }
+        const all = voices.filter(v => v.lang.toLowerCase().startsWith(lang));
+        const voice = all.find(v => v.localService) ?? all[0];
+        if (!voice) return "no-voice";
+        return await new Promise(resolve => {
+            const words = new SpeechSynthesisUtterance(text);
+            words.voice = voice;
+            words.lang = voice.lang;
+            words.rate = 0.85;   // a little slower than talking, to hear each sound
+            words.onend = () => resolve("said");
+            words.onerror = e => resolve(e.error === "interrupted" || e.error === "canceled" ? "stopped" : e.error || "error");
+            synth.speak(words);
+        });
+    },
+
+    // Plays a sound (a data: URL of a WAV file, from the Urdu voice). Resolves like speak.
+    playSound(url) {
+        awaaz.stopSpeaking();
+        return new Promise(resolve => {
+            const audio = new Audio(url);
+            let finished = false;
+            const done = result => {
+                if (finished) return;
+                finished = true;
+                if (awaaz.sound === audio) awaaz.sound = null;
+                resolve(result);
+            };
+            audio.stopNow = () => { audio.pause(); done("stopped"); };
+            awaaz.sound = audio;
+            audio.onended = () => done("said");
+            audio.onerror = () => done("error");
+            audio.play().catch(e => done(e.name === "NotAllowedError" ? "not-allowed" : "error"));
+        });
+    },
+    sound: null,
+
+    stopSpeaking() {
+        window.speechSynthesis?.cancel();
+        awaaz.sound?.stopNow();
+    },
+
     // Keeps the field with the cursor in view when the on-screen keys take part of the window.
     revealFocused() {
         const field = document.activeElement;

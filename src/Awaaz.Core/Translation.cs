@@ -74,6 +74,7 @@ public sealed record ModelFile(string Name, string Url, long Bytes);
 
 /// <summary>A translation model: several files kept together in one folder.</summary>
 public sealed record TranslationModel(string Key, string DisplayName, string Directory, IReadOnlyList<ModelFile> Files)
+    : IFolderModel
 {
     public int SizeMb => (int)Math.Ceiling(Files.Sum(f => f.Bytes) / (1024.0 * 1024.0));
 

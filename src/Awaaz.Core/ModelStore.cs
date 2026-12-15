@@ -1,5 +1,14 @@
 namespace Awaaz.Core;
 
+/// <summary>A model made of several files kept together in one folder (translation, Urdu voice).</summary>
+public interface IFolderModel
+{
+    /// <summary>The folder's name under the models folder.</summary>
+    string Directory { get; }
+
+    IReadOnlyList<ModelFile> Files { get; }
+}
+
 /// <summary>
 /// Keeps downloaded models on disk. Downloading is the only step that needs the internet.
 /// Models shipped by the installer sit in <paramref name="bundledDirectory"/> (next to the app) and are
@@ -31,16 +40,16 @@ public sealed class ModelStore(string modelDirectory, HttpClient http, string? b
     }
 
     /// <summary>The folder of a model made of several files.</summary>
-    public string GetDirectory(TranslationModel model) => Path.Combine(modelDirectory, model.Directory);
+    public string GetDirectory(IFolderModel model) => Path.Combine(modelDirectory, model.Directory);
 
-    public bool IsDownloaded(TranslationModel model) =>
+    public bool IsDownloaded(IFolderModel model) =>
         model.Files.All(f => File.Exists(Path.Combine(GetDirectory(model), f.Name)));
 
     /// <summary>
     /// Downloads the files of the model that are not there yet, reporting progress from 0 to 1. A stopped
     /// download keeps the finished files, so it continues from there next time.
     /// </summary>
-    public async Task DownloadAsync(TranslationModel model, IProgress<double>? progress, CancellationToken cancellationToken)
+    public async Task DownloadAsync(IFolderModel model, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         string directory = GetDirectory(model);
         Directory.CreateDirectory(directory);

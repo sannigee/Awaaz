@@ -50,6 +50,8 @@ public partial class App : Application
                 return speech.Settings.TranslateWithGemini && speech.Online.HasKey;
             }));
         services.AddSingleton<TranslationService>();
+        services.AddSingleton<UrduSynthesizerFactory>((directory, threads) => new MmsVoice(directory, threads));
+        services.AddSingleton<UrduVoiceService>();
 
         _services = services.BuildServiceProvider();
         Resources.Add("Services", _services);

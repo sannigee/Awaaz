@@ -41,12 +41,22 @@ them itself into `%LOCALAPPDATA%\Awaaz\models` (no SHA-256 check in the app); ne
   - My words (word fixes), typing into any app (global shortcut, default Ctrl+Shift+Space), voice punctuation
   - offline Urdu to English translation (online both ways) and an on-screen Urdu keyboard
   - microphone picker with muffled and silent microphone warnings
-  - Dictionary tab (branch `dictionary`): offline Urdu–English word list, 7,880 words and 30,000 forms from
+  - Dictionary tab: offline Urdu–English word list, 7,880 words and 30,000 forms from
     English Wiktionary via kaikki.org (CC BY-SA 4.0), embedded in Awaaz.Core as `Data/ur-en.json.gz` (397 KB);
     `tools/DictionaryBuilder` rebuilds it (needs the kaikki download and OPUS-MT's `source.spm`, whose piece
     scores give each word's commonness for ranking). Searches Urdu (also inflected forms), loose Roman Urdu and
     English; shows the answer first, plus the online translation when online translation is on.
-  - Online dictation (branch `online-dictation`): Offline · Online on the Dictation tab; online, each sentence
+    Speaker buttons (branch `pronunciation`): English with WebView2's `speechSynthesis` (the Windows OneCore
+    voices; English only on this PC). Urdu with Meta's MMS VITS voice (`UrduVoiceService` in Core, `MmsVoice` in
+    Awaaz.Translation; 109 MB ONNX from willwade/mms-tts-multilingual-models-onnx pinned at 4f49fc2, CC BY-NC 4.0,
+    downloaded on the first Urdu click), played as a WAV data: URL. A single word is said inside "یہ لفظ … ہے"
+    and cut out by the model's per-token durations: alone it lost its first sound. Checked with Whisper (small):
+    پانی، محبت، زندگی heard right, شکریہ as شکریے, کتاب wrong; whole sentences right. The user has not heard it yet.
+    Windows has no Urdu voice; Gemini TTS lists no Urdu; a Hindi-voice route (Devanagari) was built, then
+    dropped for this at the user's choice (2026-12-15). Sound needs a click or key press in the window first
+    ("not-allowed"; CDP tests need `userGesture`). Later: copy the voice to Awaaz's own Hugging Face repo, as
+    was done for OPUS-MT (`hf` needs a new login).
+  - Online dictation: Offline · Online on the Dictation tab; online, each sentence
     is corrected by Gemini (`OnlineSpeech`, `gemini-flash-latest` via generateContent, the user's own key kept
     with DPAPI in `%LOCALAPPDATA%\Awaaz\secrets`), else by the accurate model here; after an error Gemini is
     paused 30-60 s. Tested with a wrong key (fallback works); not yet with a real key. The same key gives

@@ -72,6 +72,8 @@ with your own Gemini key) sends the audio of each sentence to be corrected more 
   model's word pieces. Any word gets a meaning: a form or a misspelling finds the nearest word ("books" → book,
   "simpel" → simple, "خوبصورتی" → خوبصورت), and a word the list does not have is translated instead (online, or
   for Urdu on the computer when there is no internet).
+  The speaker button beside a word says it aloud, offline: English words with Windows' English voice, Urdu words
+  with Awaaz's Urdu voice (Meta's MMS; Windows has none), a 109 MB download the first time.
 - **Other languages.** General Whisper models are available for languages other than Urdu.
 - **Windows installer.** A per-user installer (no admin rights needed) with the .NET runtime and the fast Urdu
   model included, so dictation works straight after installing.
@@ -186,6 +188,13 @@ export, run with ONNX Runtime and hosted in
 news-like sentences and gets
 some everyday phrases wrong.
 
+The Dictionary's Urdu voice is Meta's MMS text-to-speech for Urdu in Urdu script
+([facebook/mms-tts-urd-script_arabic](https://huggingface.co/facebook/mms-tts-urd-script_arabic), VITS, 16 kHz,
+CC BY-NC 4.0: free use only, so Awaaz may not be sold with it), in the ONNX export of
+[willwade/mms-tts-multilingual-models-onnx](https://huggingface.co/willwade/mms-tts-multilingual-models-onnx), run with
+ONNX Runtime (109 MB, downloaded the first time a speaker button is pressed). A word said on its own loses its first
+sound, so Awaaz has it say "یہ لفظ … ہے" and cuts the word out, using how long the model says each letter.
+
 ## Tech stack
 
 - **C# / .NET 10**
@@ -198,6 +207,8 @@ some everyday phrases wrong.
   with Windows data protection (DPAPI)
 - **Google Translate** for online translation; **ONNX Runtime** and **Microsoft.ML.Tokenizers** (SentencePiece) for
   offline translation
+- **Meta MMS** (CC BY-NC 4.0) for the Urdu voice, with ONNX Runtime; Windows' own voices (`speechSynthesis`) for
+  English
 - **Wiktionary** (CC BY-SA 4.0, extracted by [kaikki.org](https://kaikki.org/dictionary/Urdu/)) for the dictionary's
   word list, kept compressed inside `Awaaz.Core` (370 KB)
 - **Inno Setup** for the Windows installer
