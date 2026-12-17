@@ -46,12 +46,12 @@ them itself into `%LOCALAPPDATA%\Awaaz\models` (no SHA-256 check in the app); ne
     `tools/DictionaryBuilder` rebuilds it (needs the kaikki download and OPUS-MT's `source.spm`, whose piece
     scores give each word's commonness for ranking). Searches Urdu (also inflected forms), loose Roman Urdu and
     English; shows the answer first, plus the online translation when online translation is on.
-    Speaker buttons (branch `pronunciation`): English with WebView2's `speechSynthesis` (the Windows OneCore
+    Speaker buttons: English with WebView2's `speechSynthesis` (the Windows OneCore
     voices; English only on this PC). Urdu with Meta's MMS VITS voice (`UrduVoiceService` in Core, `MmsVoice` in
     Awaaz.Translation; 109 MB ONNX from willwade/mms-tts-multilingual-models-onnx pinned at 4f49fc2, CC BY-NC 4.0,
     downloaded on the first Urdu click), played as a WAV data: URL. A single word is said inside "یہ لفظ … ہے"
     and cut out by the model's per-token durations: alone it lost its first sound. Checked with Whisper (small):
-    پانی، محبت، زندگی heard right, شکریہ as شکریے, کتاب wrong; whole sentences right. The user has not heard it yet.
+    پانی، محبت، زندگی heard right, شکریہ as شکریے, کتاب wrong; whole sentences right. The user listened and approved it.
     Windows has no Urdu voice; Gemini TTS lists no Urdu; a Hindi-voice route (Devanagari) was built, then
     dropped for this at the user's choice (2026-12-15). Sound needs a click or key press in the window first
     ("not-allowed"; CDP tests need `userGesture`). Later: copy the voice to Awaaz's own Hugging Face repo, as
@@ -77,9 +77,9 @@ them itself into `%LOCALAPPDATA%\Awaaz\models` (no SHA-256 check in the app); ne
   which is why they asked for online dictation. Next: the user adds a Gemini key in Settings and compares online
   and offline on the same speech (the diagnostics log shows `model=gemini:<model>` per corrected passage).
 - On this PC (no strong graphics card), check that "Further accurate" downloads the q4_0 file from Hugging Face.
-- On the other PC (user csvde), the gitignored `dist\` folder holds the installer `Awaaz-Setup-1.3.0.exe` (rebuilt
-  on 2026-12-09 after the translation model moved) and `release-notes-1.3.0.md` for the GitHub release. The
-  release is made there: attaching the installer needs that file.
+- On the other PC (user csvde), the gitignored `dist\` folder holds the installer `Awaaz-Setup-1.3.0.exe` (built
+  on 2026-12-10, before the speaker buttons and the 10.0.16 packages: rebuild it before the release) and
+  `release-notes-1.3.0.md` for the GitHub release. The release is made there: attaching the installer needs that file.
 - The old Hugging Face token "AwaazApp" was revoked on 2026-12-09; `hf` on this PC needs a new login.
 - Not tested: Urdu Sukhan (gated, non-commercial). No code license for now (the user decided on 2026-12-09 to
   leave it; MIT is the option discussed).
